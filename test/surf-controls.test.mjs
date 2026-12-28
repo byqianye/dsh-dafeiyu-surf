@@ -32,7 +32,8 @@ function createHarness() {
       keywords: ['机器人'],
       limits: { candidates: 10, deepReads: 3, kept: 3, minutes: 15 },
       scheduleEnabled: false,
-      scheduleTime: '08:00',
+      scheduleTime: '09:00',
+      scheduleAvailable: true,
       timezone: 'Asia/Shanghai',
       remoteVisionEnabled: false,
       retention: { reportsDays: 30, errorsDays: 7, runsDays: 30, dedupeDays: 90 },
@@ -53,7 +54,7 @@ const scope = Object.freeze({
   path: 'C:/private/path',
 })
 
-test('registers one native panel, settings entry, and one surf command', () => {
+test('registers one native panel, settings entry, and one composer slash command', () => {
   const harness = createHarness()
   registerSurfControls(harness.dshGo, harness.actions)
 
@@ -62,6 +63,8 @@ test('registers one native panel, settings entry, and one surf command', () => {
   assert.equal(manifest.dshGo.contributes.panels.length, 1)
   assert.equal(manifest.dshGo.contributes['composer.commands'].length, 1)
   assert.equal(manifest.dshGo.contributes['composer.commands'][0].name, 'surf')
+  assert.equal(manifest.dshGo.contributes['composer.commands'][0].panel, undefined)
+  assert.equal(manifest.dshGo.wants?.includes('draft') ?? false, false)
   assert.equal(manifest.dshGo.contributes['settings.items'].length, 1)
   assert.ok(harness.panels.has('surf-main'))
   assert.ok(harness.handlers.has('surf-command'))
@@ -79,13 +82,21 @@ test('panel exposes six sections and an offline-safe data snapshot', async () =>
 
   assert.equal(values.length, 1)
   assert.deepEqual(values[0].keywords, ['机器人'])
-  assert.equal(values[0].retention.reportsDays, 30)
+  assert.deepEqual(values[0].retention, { runsDays: 30, dedupeDays: 90 })
+  assert.equal(values[0].scheduleTime, '09:00')
   assert.equal(values[0].scheduleEnabled, false)
-  assert.equal(values[0].diagnosticsText, 'Life 主 Session 已就绪。')
+  assert.equal(values[0].diagnosticsText, '尚未运行能力诊断。')
   const view = panel.view({ sessionId: scope.sessionId }, { app: '2.3.3' })
   assert.equal(view.type, 'tabs')
   assert.deepEqual(view.items.map((item) => item.label), ['概览', '兴趣', '计划', '历史', '权限', '诊断'])
   assert.deepEqual(values[0].reports[0].action, { id: 'open-report', args: { id: 'run-2026-12-28' } })
+  assert.equal(values[0].interestText, '宿主未提供可验证的 Life 兴趣接口。')
+  assert.equal(values[0].scheduleReadOnly, false)
+  assert.equal(values[0].reportText, '打开历史列表中的日报查看 Markdown。')
+  assert.equal(values[0].lastErrorText, '最近错误：无记录')
+  const planTab = view.items.find((item) => item.label === '计划')
+  const retention = planTab.children.find((item) => item.type === 'form' && item.label === '数据保留期')
+  assert.deepEqual(retention.children.map((item) => item.bind), ['data.retention.runsDays', 'data.retention.dedupeDays'])
 })
 
 test('history selection reads its Markdown through the current session scope', async () => {
@@ -94,11 +105,14 @@ test('history selection reads its Markdown through the current session scope', a
 
   const result = await harness.panels.get('surf-main').actions['open-report'](scope, {
     surface: 'panels', id: 'surf-main', action: 'open-report',
-    value: { args: { id: 'run-2026-12-28' } }, locale: 'zh-CN',
+    value: { id: 'run-2026-12-28' }, locale: 'zh-CN',
   })
   const reportCall = harness.calls.find((call) => call.name === 'report')
   assert.equal(result.toast, '日报已加载。')
   assert.deepEqual(reportCall.args, [{ sessionId: 'session-123' }, 'run-2026-12-28'])
+  const snapshots = []
+  await harness.panels.get('surf-main').data(scope, (value) => snapshots.push(value))
+  assert.match(snapshots[0].reportText, /公开视频摘要/u)
 })
 
 test('panel actions pass only the SDK session scope and validate settings patches', async () => {
@@ -107,7 +121,7 @@ test('panel actions pass only the SDK session scope and validate settings patche
 
   await harness.panels.get('surf-main').actions['save-keywords'](scope, {
     surface: 'panels', id: 'surf-main', action: 'save-keywords',
-    value: { submitted: true, values: { keywordDraft: '机器人\n嵌入式' } }, locale: 'zh-CN',
+    value: { values: { 'data.keywordDraft': '机器人\n嵌入式' } }, locale: 'zh-CN',
   })
   const update = harness.calls.find((call) => call.name === 'updateConfig')
   assert.deepEqual(update.args[0], { sessionId: 'session-123' })
@@ -115,11 +129,24 @@ test('panel actions pass only the SDK session scope and validate settings patche
 
   await harness.panels.get('surf-main').actions['save-retention'](scope, {
     surface: 'panels', id: 'surf-main', action: 'save-retention',
-    value: { submitted: true, values: { retention: { reportsDays: 400, errorsDays: 7, runsDays: 30, dedupeDays: 90 } } },
+    value: { values: { 'data.retention.runsDays': 30, 'data.retention.dedupeDays': 90 } },
     locale: 'zh-CN',
   })
   const updates = harness.calls.filter((call) => call.name === 'updateConfig')
-  assert.equal(updates.length, 1)
+  assert.equal(updates.length, 2)
+  assert.deepEqual(updates.at(-1).args[1], { retention: { runsDays: 30, dedupeDays: 90 } })
+
+  await harness.panels.get('surf-main').actions['save-limits'](scope, {
+    value: { values: {
+      'data.limits.candidates': 8,
+      'data.limits.deepReads': 2,
+      'data.limits.kept': 1,
+      'data.limits.minutes': 12,
+    } },
+  })
+  assert.deepEqual(harness.calls.filter((call) => call.name === 'updateConfig').at(-1).args[1], {
+    limits: { candidates: 8, deepReads: 2, kept: 1, minutes: 12 },
+  })
 })
 
 test('single slash command accepts five exact operations and rejects extra input', async () => {
@@ -128,19 +155,64 @@ test('single slash command accepts five exact operations and rejects extra input
   const command = harness.handlers.get('surf-command')
   assert.equal(typeof command, 'function')
 
-  for (const subcommand of ['run', 'pause', 'status', 'report', 'diagnose']) {
-    const response = await command({ ...scope, draft: '/surf ' + subcommand }, {
-      surface: 'composer.commands', id: 'surf-command', locale: 'zh-CN',
+  for (const subcommand of ['run', 'pause', 'status', 'report', 'diagnose', '']) {
+    const response = await command(scope, {
+      surface: 'composer.commands', id: 'surf-command', value: { args: subcommand }, locale: 'zh-CN',
     })
     assert.equal(typeof response?.toast, 'string')
   }
 
   const before = harness.calls.length
-  const response = await command({ ...scope, draft: '/surf run --force' }, {
-    surface: 'composer.commands', id: 'surf-command', locale: 'zh-CN',
+  const response = await command(scope, {
+    surface: 'composer.commands', id: 'surf-command', value: { args: 'run --force' }, locale: 'zh-CN',
   })
-  assert.equal(response.toast, '命令格式无效，请使用 /surf run、pause、status、report 或 diagnose。')
+  assert.equal(response.toast, '请输入 /surf run、pause、status、report 或 diagnose。')
   assert.equal(harness.calls.length, before)
+})
+
+test('diagnostics display only allowlisted codes and require confirmation before copying', async () => {
+  const harness = createHarness()
+  harness.actions.diagnose = async () => ({ ok: false, checks: [
+    { code: 'main-session-invalid', ok: false },
+    { code: 'life-not-installed', ok: false },
+    { code: 'interface-missing', ok: false },
+    { code: 'storage-error', ok: false },
+    { code: 'schedule-unavailable', ok: false },
+    { code: 'schedule-denied', ok: false },
+    { code: 'schedule-result-unknown', ok: false },
+    { code: 'read-failed', ok: false },
+    { code: 'paused', ok: false },
+    { code: 'timeout', ok: false },
+    { code: 'rate-limited', ok: false },
+    { code: 'interest-unavailable', ok: false },
+    { code: 'C:/private/secret Cookie=hidden', ok: false },
+  ], error: 'C:/private/secret Cookie=hidden' })
+  registerSurfControls(harness.dshGo, harness.actions)
+
+  const panel = harness.panels.get('surf-main')
+  assert.equal((await panel.actions.diagnose(scope)).toast, '诊断已启动，请刷新面板查看结果。')
+  await new Promise((resolve) => setImmediate(resolve))
+  const snapshots = []
+  await panel.data(scope, (value) => snapshots.push(value))
+  assert.match(snapshots[0].diagnosticsText, /Life 主 Session 无效/u)
+  for (const message of [
+    '未检测到 dafeiyu-life。',
+    'Life 只读工具接口缺失。',
+    '插件存储不可用。',
+    'DSH Schedule 接口不可用。',
+    'DSH 未批准修改日报计划。',
+    '日报计划结果未知，请先检查 DSH 自动化任务。',
+    '公开内容读取失败。',
+    '冲浪已暂停。',
+    '读取超时。',
+    'B 站读取受限。',
+  ]) assert.ok(snapshots[0].diagnosticsText.includes(message), message)
+  assert.match(snapshots[0].diagnosticsText, /可验证的 Life 兴趣接口/u)
+  assert.equal(JSON.stringify(snapshots[0]).includes('Cookie=hidden'), false)
+  assert.equal((await panel.actions['export-diagnostic'](scope, { value: { confirmed: false } })).toast, '未复制诊断。')
+  const exported = await panel.actions['export-diagnostic'](scope, { value: { confirmed: true } })
+  assert.match(exported.copy, /Life 主 Session 无效/u)
+  assert.equal(exported.copy.includes('Cookie=hidden'), false)
 })
 
 test('report action never echoes raw errors', async () => {
@@ -156,20 +228,18 @@ test('report action never echoes raw errors', async () => {
   assert.equal(JSON.stringify(response).includes('Cookie=hidden'), false)
 })
 
-test('missing schedule capability leaves the plan read-only and performs no writes', async () => {
+test('unverified schedule capability leaves the plan read-only and performs no writes', async () => {
   const harness = createHarness()
-  harness.actions.schedule = undefined
+  harness.actions.config = async () => ({ scheduleAvailable: false })
   registerSurfControls(harness.dshGo, harness.actions)
 
   const panel = harness.panels.get('surf-main')
   const result = await panel.actions['prepare-plan'](scope, {
     surface: 'panels', id: 'surf-main', action: 'prepare-plan',
-    value: { submitted: true, values: {
-      scheduleEnabled: true,
-      scheduleTime: '08:00',
-      timezone: 'Asia/Shanghai',
-      remoteVisionEnabled: false,
-      limits: { candidates: 10, deepReads: 3, kept: 3, minutes: 15 },
+    value: { values: {
+      'data.scheduleEnabled': true,
+      'data.scheduleTime': '09:00',
+      'data.timezone': 'Asia/Shanghai',
     } },
     locale: 'zh-CN',
   })
@@ -180,26 +250,37 @@ test('missing schedule capability leaves the plan read-only and performs no writ
   const snapshots = []
   await panel.data(scope, (value) => snapshots.push(value), { app: '2.3.3', protocol: 1 })
   assert.equal(snapshots[0].scheduleReadOnly, true)
+  assert.match(snapshots[0].scheduleCapabilityText, /接口不可用/u)
 })
 
-test('plan preview makes no writes until confirm and shows its target and recurrence', async () => {
+test('root-level settings cannot inspect data or call Life tools without a Session scope', async () => {
+  const harness = createHarness()
+  registerSurfControls(harness.dshGo, harness.actions)
+
+  const snapshots = []
+  await harness.panels.get('surf-main').data({}, (value) => snapshots.push(value))
+  assert.equal(snapshots[0].scheduleTime, '09:00')
+  assert.equal(snapshots[0].scheduleReadOnly, true)
+  assert.match(snapshots[0].statusText, /Life 主会话的详情/u)
+  assert.equal(harness.calls.length, 0)
+})
+
+test('plan preview requests independent DSH authorization after confirmation', async () => {
   const harness = createHarness()
   registerSurfControls(harness.dshGo, harness.actions)
 
   const panel = harness.panels.get('surf-main')
   const result = await panel.actions['prepare-plan'](scope, {
     surface: 'panels', id: 'surf-main', action: 'prepare-plan',
-    value: { submitted: true, values: {
-      scheduleEnabled: true,
-      scheduleTime: '09:30',
-      timezone: 'Asia/Shanghai',
-      remoteVisionEnabled: false,
-      limits: { candidates: 8, deepReads: 2, kept: 1, minutes: 12 },
+    value: { values: {
+      'data.scheduleEnabled': true,
+      'data.scheduleTime': '09:30',
+      'data.timezone': 'Asia/Shanghai',
     } },
     locale: 'zh-CN',
   })
 
-  assert.equal(result.toast, '计划预览已生成。请核对任务、指令、规则、时区和目标，再点“确认日报计划”。')
+  assert.equal(result.toast, '计划预览已生成。请核对任务、规则、时区和目标。')
   assert.equal(harness.calls.some((call) => call.name === 'schedule'), false)
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
 
@@ -208,19 +289,27 @@ test('plan preview makes no writes until confirm and shows its target and recurr
   assert.match(snapshots[0].pendingScheduleText, /任务名称：冲浪日报/u)
   assert.match(snapshots[0].pendingScheduleText, /规则：每日 09:30/u)
   assert.match(snapshots[0].pendingScheduleText, /时区：Asia\/Shanghai/u)
-  assert.match(snapshots[0].pendingScheduleText, /当前 Life 主 Session（session-123）/u)
+  assert.match(snapshots[0].pendingScheduleText, /当前 Life 主会话（session-123）/u)
   assert.match(snapshots[0].pendingScheduleText, /预览有效期：2 分钟/u)
 
+  let resolveSchedule
+  harness.actions.schedule = async (...args) => {
+    harness.calls.push({ name: 'schedule', args })
+    return new Promise((resolve) => { resolveSchedule = resolve })
+  }
   const confirmed = await panel.actions['confirm-plan'](scope, {
-    surface: 'panels', id: 'surf-main', action: 'confirm-plan', locale: 'zh-CN',
+    surface: 'panels', id: 'surf-main', action: 'confirm-plan', value: { confirmed: true }, locale: 'zh-CN',
   })
+  assert.equal(confirmed.toast, '正在等待 DSH 独立授权，请查看主会话。')
+  await new Promise((resolve) => setImmediate(resolve))
   const schedule = harness.calls.find((call) => call.name === 'schedule')
   assert.deepEqual(schedule.args[0], { sessionId: 'session-123' })
   assert.deepEqual(schedule.args[1], { enabled: true, time: '09:30', timezone: 'Asia/Shanghai' })
-  const update = harness.calls.find((call) => call.name === 'updateConfig')
-  assert.deepEqual(update.args[1].limits, { candidates: 8, deepReads: 2, kept: 1, minutes: 12 })
-  assert.equal(update.args[1].scheduleEnabled, true)
-  assert.equal(confirmed.toast, '日报计划已保存。')
+  assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
+  const duplicate = await panel.actions['confirm-plan'](scope, { value: { confirmed: true } })
+  assert.equal(duplicate.toast, '正在等待 DSH 独立授权，请查看主会话。')
+  assert.equal(harness.calls.filter((call) => call.name === 'schedule').length, 1)
+  resolveSchedule({ ok: true })
 })
 
 test('canceling a plan preview removes it without schedule or config mutations', async () => {
@@ -229,9 +318,8 @@ test('canceling a plan preview removes it without schedule or config mutations',
   const panel = harness.panels.get('surf-main')
   await panel.actions['prepare-plan'](scope, {
     surface: 'panels', id: 'surf-main', action: 'prepare-plan',
-    value: { submitted: true, values: {
-      scheduleEnabled: true, scheduleTime: '08:00', timezone: 'Asia/Shanghai',
-      remoteVisionEnabled: false, limits: { candidates: 10, deepReads: 3, kept: 3, minutes: 15 },
+    value: { values: {
+      'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
     } },
     locale: 'zh-CN',
   })
@@ -240,7 +328,7 @@ test('canceling a plan preview removes it without schedule or config mutations',
   const snapshots = []
   await panel.data(scope, (value) => snapshots.push(value), { app: '2.3.3', protocol: 1 })
   assert.equal(cancelled.toast, '计划预览已取消，未提交变更。')
-  assert.equal(snapshots[0].pendingScheduleText, '没有待确认的日报计划。预览后需要再次确认才会写入。')
+  assert.equal(snapshots[0].pendingScheduleText, '没有待确认的日报计划。')
   assert.equal(harness.calls.some((call) => call.name === 'schedule'), false)
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
 })
@@ -250,22 +338,22 @@ test('unknown schedule result freezes the preview instead of retrying', async ()
   let scheduleCalls = 0
   harness.actions.schedule = async () => {
     scheduleCalls += 1
-    throw new Error('no receipt')
+    return new Promise((_resolve, reject) => setImmediate(() => reject(new Error('no receipt'))))
   }
   registerSurfControls(harness.dshGo, harness.actions)
   const panel = harness.panels.get('surf-main')
   await panel.actions['prepare-plan'](scope, {
     surface: 'panels', id: 'surf-main', action: 'prepare-plan',
-    value: { submitted: true, values: {
-      scheduleEnabled: true, scheduleTime: '08:00', timezone: 'Asia/Shanghai',
-      remoteVisionEnabled: false, limits: { candidates: 10, deepReads: 3, kept: 3, minutes: 15 },
+    value: { values: {
+      'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
     } },
     locale: 'zh-CN',
   })
 
-  const first = await panel.actions['confirm-plan'](scope, { locale: 'zh-CN' })
-  const second = await panel.actions['confirm-plan'](scope, { locale: 'zh-CN' })
-  assert.equal(first.toast, 'DSH Schedule 写入结果未知。请先检查 DSH 自动化任务，不要重试。')
+  const first = await panel.actions['confirm-plan'](scope, { value: { confirmed: true } })
+  assert.equal(first.toast, '正在等待 DSH 独立授权，请查看主会话。')
+  await new Promise((resolve) => setImmediate(resolve))
+  const second = await panel.actions['confirm-plan'](scope, { value: { confirmed: true } })
   assert.equal(second.toast, '先检查 DSH 自动化任务，不能重试结果未知的写入。')
   assert.equal(scheduleCalls, 1)
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
@@ -278,15 +366,14 @@ test('expired plan preview cannot create a schedule', async () => {
   const panel = harness.panels.get('surf-main')
   await panel.actions['prepare-plan'](scope, {
     surface: 'panels', id: 'surf-main', action: 'prepare-plan',
-    value: { submitted: true, values: {
-      scheduleEnabled: true, scheduleTime: '08:00', timezone: 'Asia/Shanghai',
-      remoteVisionEnabled: false, limits: { candidates: 10, deepReads: 3, kept: 3, minutes: 15 },
+    value: { values: {
+      'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
     } },
     locale: 'zh-CN',
   })
   now += 120_001
 
-  const expired = await panel.actions['confirm-plan'](scope, { locale: 'zh-CN' })
+  const expired = await panel.actions['confirm-plan'](scope, { value: { confirmed: true }, locale: 'zh-CN' })
   assert.equal(expired.toast, '计划预览已失效，请重新生成。')
   assert.equal(harness.calls.some((call) => call.name === 'schedule'), false)
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
@@ -301,6 +388,20 @@ test('refuses operations when the SDK invocation has no usable session id', asyn
     surface: 'composer.commands', id: 'surf-command', locale: 'zh-CN',
   })
 
-  assert.equal(result.toast, '当前 Session 无效。')
+  assert.equal(result.toast, '请在 Life 主会话的详情 → 插件中打开冲浪设置。')
+  assert.equal(harness.calls.length, 0)
+})
+
+test('rejects another backend and never presents it as the Life main session', async () => {
+  const harness = createHarness()
+  registerSurfControls(harness.dshGo, harness.actions)
+  const result = await harness.handlers.get('surf-command')({
+    sessionId: 'external-session',
+    backend: 'external-agent',
+  }, {
+    surface: 'composer.commands', id: 'surf-command', value: { args: 'run' }, locale: 'zh-CN',
+  })
+
+  assert.equal(result.toast, '请在 Life 主会话的详情 → 插件中打开冲浪设置。')
   assert.equal(harness.calls.length, 0)
 })

@@ -36,7 +36,6 @@
   "dshGo": {
     "v": 1,
     "minApp": "2.3.3",
-    "wants": ["draft"],
     "title": {
       "zh": "大肥鱼冲浪插件",
       "en": "Dafeiyu Surf"
@@ -68,9 +67,9 @@
           "name": "surf",
           "label": "冲浪",
           "description": "管理只读冲浪轮次和日报",
-          "hint": "run pause status report diagnose",
+          "hint": "run|pause|status|report|diagnose",
           "icon": "search",
-          "panel": "surf-main"
+          "backends": ["dsh"]
         }
       ]
     }
