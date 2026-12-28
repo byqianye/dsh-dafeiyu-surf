@@ -1,0 +1,46 @@
+{
+  "name": "dsh-dafeiyu-surf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH Go Android plugin for evidence-based, read-only surfing in the dafeiyu-life main Session",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node selfcheck.mjs"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.3.0-alpha.1 <0.4.0-0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "大肥鱼冲浪插件",
+      "en": "Dafeiyu Surf"
+    },
+    "icon": "search",
+    "contributes": {}
+  },
+  "license": "MIT"
+}
