@@ -46,7 +46,7 @@ test('uses the v4 defaults and persists only accepted configuration fields', asy
       timezone: 'Asia/Shanghai',
       limits: { candidates: 10, deepReads: 3, kept: 2, minutes: 15 },
       remoteVisionEnabled: true,
-      retention: { reportsDays: 365, errorsDays: 1, runsDays: 30, dedupeDays: 90 },
+      retention: { reportsDays: 30, errorsDays: 1, runsDays: 30, dedupeDays: 90 },
     })
     assert.deepEqual(await storage.readConfig(), saved)
   })
@@ -108,7 +108,22 @@ test('hashes canonical identifiers without preserving source URLs', () => {
     createDedupeKey('https://EXAMPLE.com/video?id=1#other'),
   )
   assert.match(createDedupeKey('BV1example'), /^[a-f0-9]{64}$/)
+  assert.equal(createDedupeKey('bilibili:BV1example'), createDedupeKey('https://www.bilibili.com/video/BV1example/?spm=1'))
+  assert.notEqual(createDedupeKey('BV1example'), createDedupeKey('BV1Example'))
+  assert.notEqual(createDedupeKey('BV1example'), createDedupeKey('https://example.com/video/BV1example/'))
   assert.throws(() => createDedupeKey('   '), (error) => error.code === 'invalid-dedupe-value')
+})
+
+test('serializes read-modify-write updates so concurrent operations do not lose state', async () => {
+  await withStorage(async (storage) => {
+    await Promise.all([
+      storage.updateState((state) => ({ ...state, mainSessionId: 'life-session' })),
+      storage.updateState((state) => ({ ...state, scheduleId: 'daily-surf' })),
+    ])
+    const state = await storage.readState()
+    assert.equal(state.mainSessionId, 'life-session')
+    assert.equal(state.scheduleId, 'daily-surf')
+  })
 })
 
 test('writes configuration and state by atomic replacement without temp-file residue', async () => {
