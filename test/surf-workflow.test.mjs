@@ -600,6 +600,30 @@ test('chooses contextual timed subtitle evidence and rejects a keyword-only capt
   })
 })
 
+test('skips a leading negative subtitle and continues to a valid candidate', async () => {
+  const rejected = 'BV1ab411c7XY'
+  const accepted = 'BV1ab411c7XZ'
+  const stub = createToolStub({
+    videos: [
+      video(rejected, '候鸟争议说明', { pubdate: 1760000000 }),
+      video(accepted, '候鸟迁徙调查', { pubdate: 1750000000 }),
+    ],
+    subtitles: {
+      [rejected]: caption(rejected, '本片不讨论候鸟，接下来介绍发动机保养。'),
+      [accepted]: caption(accepted, '候鸟迁徙调查记录了两处湿地的连续观测方法。'),
+    },
+  })
+
+  const result = await runSurfWorkflow({
+    callTool: stub.callTool,
+    config: { keywords: ['候鸟'], limits: { candidates: 10, deepReads: 2, kept: 3 } },
+  })
+
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.items.map(item => item.id), [accepted])
+  assert.equal(result.deepReadCount, 2)
+})
+
 test('omits comments without a contextual match to the selected topic', async () => {
   const bvid = 'BV1ab411c7XY'
   const stub = createToolStub({
@@ -619,6 +643,29 @@ test('omits comments without a contextual match to the selected topic', async ()
   assert.equal(result.items.length, 1)
   assert.equal(result.items[0].evidence.some(value => value.includes('公开评论')), false)
   assert.deepEqual(result.items[0].inference, [])
+})
+
+test('keeps processed screening rows within the candidate limit', async () => {
+  let titleReads = 0
+  const home = Array.from({ length: 12 }, (_, index) => ({
+    bvid: 'BV1ab411c' + String(index).padStart(3, '0'),
+    get title() {
+      titleReads += 1
+      return index === 1 ? '候鸟观察记录' : '无关条目'
+    },
+    description: '',
+  }))
+  const stub = createToolStub({ videos: [], home: { ok: true, count: home.length, videos: home } })
+
+  const result = await runSurfWorkflow({
+    callTool: stub.callTool,
+    config: { keywords: ['候鸟'], limits: { candidates: 2, deepReads: 1, kept: 1 } },
+  })
+
+  assert.equal(titleReads, 2)
+  assert.equal(result.processedCount, 2)
+  assert.equal(result.candidateCount, 1)
+  assert.equal(stub.calls.some(call => call.name === 'bili_search'), false)
 })
 
 test('supplements with relevant hot videos and rejects partial or mismatched public comments', async () => {
