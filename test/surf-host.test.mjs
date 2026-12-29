@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import test from 'node:test'
 import { registerSurfHost } from '../lib/surf-host.mjs'
 import { createSurfStorage } from '../lib/surf-storage.mjs'
@@ -181,5 +182,179 @@ test('returns a bounded failure when the report Session binding cannot be read',
     const code = 'storage-failure'
     const denied = { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] }
     assert.deepEqual(results, [denied, denied])
+  })
+})
+
+const lifeScope = { sessionId: 'life-session' }
+
+async function withLifecycleHost(t, run) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'surf-lifecycle-test-'))
+  const storage = createSurfStorage({ root })
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const toolCalls = []
+  const deliveries = []
+  const hosts = []
+  let verified = true
+  let onMessage = () => {}
+  const agent = { id: lifeScope.sessionId, followup: (message) => deliveries.push(message) }
+  const ctx = {
+    agents: { get: (id) => id === agent.id ? agent : undefined },
+    tools: {
+      getAll: () => ['bili_search', 'bili_video_info', 'bili_subtitle'].map((name) => ({ name })),
+      async execute({ calls: [call], signal }) {
+        toolCalls.push(call.name)
+        entered.resolve(signal)
+        await release.promise
+        return { results: [{ result: { isError: false, value: { keyword: 'marine', count: 0, videos: [] } } }] }
+      },
+    },
+  }
+  const createHost = () => {
+    const host = registerSurfHost(ctx, {
+      dataRoot: root,
+      isBoundLifeMainSession: (current) => verified && current === agent,
+      createUserMessage(input) {
+        onMessage()
+        return input
+      },
+    })
+    hosts.push(host)
+    return host
+  }
+  const host = createHost()
+  const starts = []
+  function start(target = host) {
+    const result = target.start(lifeScope)
+    starts.push(result)
+    return result
+  }
+  t.after(async () => {
+    release.resolve()
+    await Promise.allSettled(starts)
+    for (const entry of hosts) entry.dispose()
+    await rm(root, { recursive: true, force: true })
+  })
+  await storage.writeConfig({ keywords: ['marine'], limits: { candidates: 1, minutes: 1 } })
+  await run({ host, createHost, storage, entered, release, start, toolCalls, deliveries,
+    onMessage: (fn) => { onMessage = fn }, revoke: () => { verified = false } })
+}
+
+test('pauses the active run and lets an explicit manual start resume after it drains', async (t) => {
+  await withLifecycleHost(t, async ({ host, storage, entered, release, start, deliveries }) => {
+    const active = start()
+    const signal = await entered.promise
+    assert.equal((await host.pause(lifeScope)).status, 'paused')
+    assert.equal(signal.aborted, true)
+    assert.equal((await active).status, 'paused')
+    assert.equal((await storage.readState()).runs[0].state, 'paused')
+    assert.equal((await start()).status, 'skipped')
+    assert.deepEqual(deliveries, [])
+
+    release.resolve()
+    await setImmediate()
+    assert.equal((await start()).ok, true)
+    assert.equal((await storage.readState()).paused, false)
+    assert.equal(deliveries.length, 1)
+  })
+})
+
+test('records an overlap without starting another read or replacing the active run status', async (t) => {
+  await withLifecycleHost(t, async ({ host, storage, entered, release, start, toolCalls }) => {
+    const active = start()
+    await entered.promise
+    assert.equal((await start()).status, 'skipped')
+    assert.deepEqual(toolCalls, ['bili_search'])
+    const state = await storage.readState()
+    assert.equal(state.runs.at(-1).state, 'skipped')
+    assert.equal(state.runs.at(-1).errorCode, 'overlap')
+    assert.equal((await host.status(lifeScope)).state, 'discovering')
+    release.resolve()
+    assert.equal((await active).ok, true)
+    assert.equal((await host.status(lifeScope)).state, 'done')
+  })
+})
+
+test('the deadline settles promptly and keeps the read slot until an uncooperative read drains', async (t) => {
+  await withLifecycleHost(t, async ({ host, storage, entered, release, start, toolCalls, deliveries }) => {
+    let expire
+    const realSetTimeout = globalThis.setTimeout
+    t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+      if (ms > 30_000) expire = callback
+      return realSetTimeout(callback, ms, ...args)
+    })
+    const active = start()
+    const signal = await entered.promise
+    expire()
+    assert.equal(signal.aborted, true)
+    const pending = Symbol('pending')
+    const outcome = await Promise.race([active, setImmediate(pending)])
+    if (outcome === pending) {
+      // Terminal file writes are asynchronous even when cancellation is immediate.
+      const { setTimeout: delay } = await import('node:timers/promises')
+      assert.equal((await Promise.race([active, delay(1_000, {})])).errorCode, 'timeout')
+    } else {
+      assert.equal(outcome.errorCode, 'timeout')
+    }
+    assert.equal((await storage.readState()).runs[0].errorCode, 'timeout')
+    assert.equal((await host.status(lifeScope)).state, 'failed')
+    assert.equal((await start()).status, 'skipped')
+    assert.deepEqual(toolCalls, ['bili_search'])
+    assert.deepEqual(await storage.listReports(), [])
+    assert.deepEqual(deliveries, [])
+
+    release.resolve()
+    await setImmediate()
+    assert.equal((await start()).ok, true)
+    assert.equal(deliveries.length, 1)
+  })
+})
+
+test('disposal interrupts the run and a replacement host waits for the old read to drain', async (t) => {
+  await withLifecycleHost(t, async ({ host, createHost, storage, entered, release, start, deliveries, toolCalls }) => {
+    const active = start()
+    const signal = await entered.promise
+    host.dispose()
+    assert.equal(signal.aborted, true)
+    assert.equal((await active).errorCode, 'interrupted')
+    assert.equal((await start()).errorCode, 'capability-missing')
+
+    const replacement = createHost()
+    assert.equal((await start(replacement)).status, 'skipped')
+    assert.deepEqual(toolCalls, ['bili_search'])
+    assert.deepEqual(await storage.listReports(), [])
+    assert.deepEqual(deliveries, [])
+    release.resolve()
+    await setImmediate()
+    assert.equal((await start(replacement)).ok, true)
+    assert.equal(deliveries.length, 1)
+  })
+})
+
+test('reconciles orphaned nonterminal records on restart without replaying any delivery', async (t) => {
+  await withLifecycleHost(t, async ({ host, storage, toolCalls, deliveries }) => {
+    const now = new Date()
+    const startedAt = now.toISOString()
+    const deadlineAt = new Date(now.getTime() + 60_000).toISOString()
+    const phases = ['preparing', 'discovering', 'reading', 'composing', 'delivering']
+    await storage.updateState((state) => ({
+      ...state, mainSessionId: lifeScope.sessionId,
+      runs: phases.map((phase) => ({ runId: phase, trigger: 'manual', state: phase, startedAt, deadlineAt })),
+    }))
+    assert.equal((await host.status(lifeScope)).state, 'failed')
+    const { runs } = await storage.readState()
+    assert.ok(runs.every((run) => run.state === 'failed' && run.endedAt && run.errorCode === 'interrupted'))
+    assert.deepEqual(toolCalls, [])
+    assert.deepEqual(deliveries, [])
+  })
+})
+
+test('revalidates the current Life proof immediately before handing a report to the Agent', async (t) => {
+  await withLifecycleHost(t, async ({ start, release, onMessage, revoke, deliveries, storage }) => {
+    release.resolve()
+    onMessage(revoke)
+    assert.equal((await start()).errorCode, 'life-session-identity-unverifiable')
+    assert.deepEqual(deliveries, [])
+    assert.equal((await storage.readState()).mainSessionId, lifeScope.sessionId)
   })
 })
