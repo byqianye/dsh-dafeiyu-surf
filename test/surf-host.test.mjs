@@ -408,6 +408,16 @@ async function withLifecycleHost(t, run) {
     onMessage: (fn) => { onMessage = fn }, revoke: () => { verified = false } })
 }
 
+test('attributes a manually requested report follow-up to Surf', async (t) => {
+  await withLifecycleHost(t, async ({ start, release, deliveries }) => {
+    release.resolve()
+    const result = await start()
+    assert.equal(result.ok, true)
+    assert.equal(deliveries.length, 1)
+    assert.deepEqual(deliveries[0].source, { kind: 'dsh-dafeiyu-surf' })
+  })
+})
+
 test('pauses the active run and lets an explicit manual start resume after it drains', async (t) => {
   await withLifecycleHost(t, async ({ host, storage, entered, release, start, deliveries }) => {
     const active = start()

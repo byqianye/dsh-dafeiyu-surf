@@ -24,6 +24,10 @@ Create daily schedules through the existing DSH Schedule service with a session 
 
 The native panel ties confirmation to the displayed preview and then requests separate host authorization. While the panel is active, ambiguous schedule receipts lock out further changes. A host adapter that enables Schedule writes must reconcile ambiguous results across reloads before accepting another write.
 
+Use the plugin ID dsh-dafeiyu-surf as the message source kind when Surf sends a report to Life through Agent follow-up. The Engine's user role carries input to Life, and the source kind identifies Surf as the producer regardless of how the run started. Session validation and persistence accept this producer kind. A Schedule reminder has its own producer kind, which records provenance and cannot authenticate a scheduled occurrence. [Engine source contract](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/llm/llm/src/message.ts#L128-L140) · [Session validation](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/core/session/src/validation.ts#L296-L332) · [Schedule enqueue](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/schedule/schedule/src/runtime.ts#L385-L395)
+
+DSH Go v2.3.3 filters non-human inputs from the main chat transcript after they leave the inbox. Verify the visible Life reply on Android. Users can open the Markdown report from Surf history. [Main chat transcript](https://github.com/ccch1mneyyy/dsh-Go/blob/da15c4d81b3c56b58c070838898fcb7a3df33d73/app/lib/state/chat_state.dart#L505) · [Transcript filter](https://github.com/ccch1mneyyy/dsh-Go/blob/da15c4d81b3c56b58c070838898fcb7a3df33d73/packages/dsh_client/lib/src/transcript.dart#L668-L681)
+
 When the current Agent, Life marker tools, Bilibili read tools, or Schedule service are missing, record a bounded diagnostic and stop the requested operation. Optional web search is available only when the same Agent exposes a suitable public host tool.
 
 ### Daily report delivery
