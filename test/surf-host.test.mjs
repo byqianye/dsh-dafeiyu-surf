@@ -95,6 +95,21 @@ test('keeps local keywords editable while rejecting unapproved Schedule config w
   })
 })
 
+test('rejects enabling remote visual sampling even when watch tools are exposed', async () => {
+  await withHost({ toolNames: [
+    'bili_search', 'bili_video_info', 'bili_subtitle', 'bili_preview_vision', 'bili_watch_video',
+  ], isBoundLifeMainSession: () => true }, async ({ host, calls, root, agent }) => {
+    const scope = { sessionId: agent.id }
+    const storage = createSurfStorage({ root })
+    assert.equal((await host.updateConfig(scope, { remoteVisionEnabled: true })).errorCode, 'remote-vision-unavailable')
+    assert.equal((await storage.readConfig()).remoteVisionEnabled, false)
+    const diagnosis = await host.diagnose(scope)
+    assert.equal(diagnosis.ok, true)
+    assert.equal(diagnosis.remoteVisionAvailable, false)
+    assert.deepEqual(calls, [])
+  })
+})
+
 test('requires public current-session identity for manual or scheduled starts', async () => {
   await withHost({ toolNames: [
     'bili_search',

@@ -37,7 +37,6 @@ function createHarness() {
       scheduleTime: '09:00',
       scheduleAvailable: true,
       timezone: 'Asia/Shanghai',
-      remoteVisionEnabled: false,
       retention: { reportsDays: 30, errorsDays: 7, runsDays: 30, dedupeDays: 90 },
     }
     if (name === 'history') return [{ id: 'run-2026-12-28', createdAt: '2026-12-28T08:00:00.000Z' }]
@@ -103,6 +102,9 @@ test('panel exposes six sections and an offline-safe data snapshot', async () =>
   assert.equal(values[0].reportText, '打开历史列表中的日报查看 Markdown。')
   assert.equal(values[0].lastErrorText, '最近错误：无记录')
   const planTab = view.items.find((item) => item.label === '计划')
+  assert.doesNotMatch(JSON.stringify(view), /remoteVisionEnabled/u)
+  const permissionsTab = view.items.find((item) => item.label === '权限')
+  assert.match(JSON.stringify(permissionsTab), /缺少.*公开只读.*远程抽帧/u)
   const retention = planTab.children.find((item) => item.type === 'form' && item.label === '数据保留期')
   assert.deepEqual(retention.children.map((item) => item.bind), ['data.retention.runsDays', 'data.retention.dedupeDays'])
 })
@@ -180,7 +182,7 @@ test('single slash command accepts five exact operations and rejects extra input
 
 test('diagnostics display only allowlisted codes and require confirmation before copying', async () => {
   const harness = createHarness()
-  harness.actions.diagnose = async () => ({ ok: false, checks: [
+  harness.actions.diagnose = async () => ({ ok: false, remoteVisionAvailable: false, checks: [
     { code: 'main-session-invalid', ok: false },
     { code: 'life-session-identity-unverifiable', ok: false },
     { code: 'life-not-installed', ok: false },
@@ -222,6 +224,7 @@ test('diagnostics display only allowlisted codes and require confirmation before
     'B 站读取受限。',
   ]) assert.ok(snapshots[0].diagnosticsText.includes(message), message)
   assert.match(snapshots[0].diagnosticsText, /可验证的 Life 兴趣接口/u)
+  assert.match(snapshots[0].diagnosticsText, /缺少.*公开只读.*远程抽帧/u)
   assert.equal(JSON.stringify(snapshots[0]).includes('Cookie=hidden'), false)
   assert.equal((await panel.actions['export-diagnostic'](scope, { value: { confirmed: false } })).toast, '未复制诊断。')
   const exported = await panel.actions['export-diagnostic'](scope, { value: { confirmed: true } })

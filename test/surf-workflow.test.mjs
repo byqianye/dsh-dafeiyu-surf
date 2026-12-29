@@ -119,7 +119,7 @@ test('uses only the supplied public Life interest context when keywords are empt
   assert.equal(searches[0].args.keyword, '野生动物保护')
 })
 
-test('records a verified no-subtitle read without claiming the video was understood', async () => {
+test('skips a video without subtitles even if a legacy config enables vision', async () => {
   const bvid = 'BV1ab411c7XY'
   const stub = createToolStub({
     videos: [video(bvid, '海洋生态观察')],
@@ -128,7 +128,7 @@ test('records a verified no-subtitle read without claiming the video was underst
 
   const result = await runSurfWorkflow({
     callTool: stub.callTool,
-    config: { keywords: ['海洋生态'], limits },
+    config: { keywords: ['海洋生态'], limits, remoteVisionEnabled: true },
     interestContext: [],
     signal: new AbortController().signal,
   })
@@ -136,6 +136,10 @@ test('records a verified no-subtitle read without claiming the video was underst
   assert.equal(result.deepReadCount, 1)
   assert.deepEqual(result.items, [])
   assert.deepEqual(result.readKeys, [bvidKey])
+  assert.deepEqual(stub.calls.map(({ name }) => name), [
+    'bili_home_recommendations', 'bili_search', 'bili_hot_videos', 'bili_video_info', 'bili_subtitle',
+  ])
+  assert.deepEqual(stub.calls.at(-1).args, { bvid })
 })
 
 test('caps candidates and deep reads before final topic deduplication', async () => {
