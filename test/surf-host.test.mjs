@@ -7,12 +7,16 @@ import test from 'node:test'
 import { registerSurfHost } from '../lib/surf-host.mjs'
 import { createSurfStorage } from '../lib/surf-storage.mjs'
 
-async function withHost({ toolNames = [], agentId = 'life-session', isBoundLifeMainSession } = {}, run) {
+async function withHost({ toolNames = [], agentId = 'life-session', isBoundLifeMainSession, agentLookup } = {}, run) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'surf-host-test-'))
   const calls = []
   const agent = { id: agentId, status: 'idle' }
   const ctx = {
-    agents: { get: (id) => id === agent.id ? agent : undefined },
+    agents: {
+      get: (id) => typeof agentLookup === 'function'
+        ? agentLookup(id, agent)
+        : id === agent.id ? agent : undefined,
+    },
     tools: {
       getAll: (target) => target === agent ? toolNames.map((name) => ({ name })) : [],
       async execute(input) {
@@ -182,6 +186,133 @@ test('returns a bounded failure when the report Session binding cannot be read',
     const code = 'storage-failure'
     const denied = { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] }
     assert.deepEqual(results, [denied, denied])
+  })
+})
+
+test('hides run summaries from unverified, disposed, and different-owner Sessions', async () => {
+  const toolNames = ['bili_search', 'bili_video_info', 'bili_subtitle']
+  await withHost({ toolNames, isBoundLifeMainSession: () => true }, async ({ host, root, agent }) => {
+    const storage = createSurfStorage({ root })
+    await storage.updateState((state) => ({
+      ...state,
+      mainSessionId: agent.id,
+      runs: [{
+        runId: 'visible-run', trigger: 'manual', state: 'done', candidateCount: 4,
+        deepReadCount: 2, keptCount: 1, startedAt: new Date().toISOString(),
+        deadlineAt: new Date().toISOString(), endedAt: new Date().toISOString(), errorCode: null,
+      }],
+    }))
+    const visible = await host.status({ sessionId: agent.id })
+    assert.equal(visible.lastRun.runId, undefined)
+    assert.equal(visible.lastRun.state, 'done')
+
+    const denied = await host.status({ sessionId: 'other-session' })
+    assert.deepEqual(denied, {
+      state: 'unavailable', lastRun: null, nextScheduleAt: null, scheduleAvailable: false,
+      errorCode: 'main-session-invalid',
+    })
+
+    agent.status = 'disposed'
+    const disposed = await host.status({ sessionId: agent.id })
+    assert.deepEqual(disposed, {
+      state: 'unavailable', lastRun: null, nextScheduleAt: null, scheduleAvailable: false,
+      errorCode: 'main-session-invalid',
+    })
+  })
+
+  await withHost({ toolNames, isBoundLifeMainSession: () => false }, async ({ host, root, agent }) => {
+    const storage = createSurfStorage({ root })
+    await storage.updateState((state) => ({
+      ...state,
+      mainSessionId: agent.id,
+      runs: [{
+        runId: 'secret-run', trigger: 'manual', state: 'reading', candidateCount: 1,
+        deepReadCount: 0, keptCount: 0, startedAt: new Date().toISOString(),
+        deadlineAt: new Date().toISOString(), endedAt: null, errorCode: null,
+      }],
+    }))
+    const denied = await host.status({ sessionId: agent.id })
+    assert.deepEqual(denied, {
+      state: 'unavailable', lastRun: null, nextScheduleAt: null, scheduleAvailable: false,
+      errorCode: 'life-session-identity-unverifiable',
+    })
+  })
+
+  await withHost({ toolNames, isBoundLifeMainSession: () => true }, async ({ host, root, agent }) => {
+    const storage = createSurfStorage({ root })
+    await storage.updateState((state) => ({
+      ...state,
+      mainSessionId: 'different-owner',
+      runs: [{
+        runId: 'other-run', trigger: 'manual', state: 'done', candidateCount: 1,
+        deepReadCount: 0, keptCount: 0, startedAt: new Date().toISOString(),
+        deadlineAt: new Date().toISOString(), endedAt: new Date().toISOString(), errorCode: null,
+      }],
+    }))
+    const denied = await host.status({ sessionId: agent.id })
+    assert.deepEqual(denied, {
+      state: 'unavailable', lastRun: null, nextScheduleAt: null, scheduleAvailable: false,
+      errorCode: 'main-session-invalid',
+    })
+  })
+})
+
+test('rechecks the exact Life proof after report I/O before returning report data', async () => {
+  let proofCalls = 0
+  await withHost({ isBoundLifeMainSession: () => ++proofCalls === 1 }, async ({ host, root, agent }) => {
+    const storage = createSurfStorage({ root })
+    await storage.updateState((state) => ({ ...state, mainSessionId: agent.id }))
+    const metadata = await storage.saveReport({
+      runId: 'race-report', createdAt: new Date().toISOString(), markdown: '# Secret report',
+    })
+    const code = 'life-session-identity-unverifiable'
+    const denied = { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] }
+    assert.deepEqual(await host.history({ sessionId: agent.id }), denied)
+  })
+
+  proofCalls = 0
+  await withHost({ isBoundLifeMainSession: () => ++proofCalls === 1 }, async ({ host, root, agent }) => {
+    const storage = createSurfStorage({ root })
+    await storage.updateState((state) => ({ ...state, mainSessionId: agent.id }))
+    const metadata = await storage.saveReport({
+      runId: 'race-report', createdAt: new Date().toISOString(), markdown: '# Secret report',
+    })
+    const code = 'life-session-identity-unverifiable'
+    const denied = { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] }
+    assert.deepEqual(await host.report({ sessionId: agent.id }, metadata.id), denied)
+  })
+})
+
+test('rejects report data when the current Session resolves to a different Agent object', async () => {
+  let currentAgent
+  let proofCalls = 0
+  await withHost({
+    agentLookup: (id, original) => id === original.id ? currentAgent ?? original : undefined,
+    isBoundLifeMainSession: (agent) => {
+      proofCalls += 1
+      if (proofCalls === 1) currentAgent = { id: agent.id, status: 'idle' }
+      return true
+    },
+  }, async ({ host, root, agent }) => {
+    const storage = createSurfStorage({ root })
+    await storage.updateState((state) => ({ ...state, mainSessionId: agent.id }))
+    const metadata = await storage.saveReport({
+      runId: 'agent-swap-report', createdAt: new Date().toISOString(), markdown: '# Secret report',
+    })
+    const code = 'main-session-invalid'
+    const denied = { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] }
+    assert.deepEqual(await host.report({ sessionId: agent.id }, metadata.id), denied)
+  })
+})
+
+test('turns diagnose storage read errors into a stable storage failure result', async () => {
+  await withHost({ isBoundLifeMainSession: () => true }, async ({ host, root }) => {
+    await writeFile(path.join(root, 'state.json'), 'invalid fixture state')
+    const diagnosis = await host.diagnose({ sessionId: 'life-session' })
+    assert.equal(diagnosis.ok, false)
+    assert.deepEqual(diagnosis.checks.find((check) => check.code === 'storage-failure'), {
+      code: 'storage-failure', ok: false,
+    })
   })
 })
 
