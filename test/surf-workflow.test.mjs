@@ -556,3 +556,103 @@ test('stops on unknown platform outcomes and recognizes explicit upstream error 
     })
   }
 })
+
+test('attempts the Life home feed only once and continues keyword discovery on denial', async (t) => {
+  for (const receipt of [
+    { ok: false, status: 'round_limit', error: '本轮首页推荐已抓过一次，不再重复请求；继续关键词搜索' },
+    { ok: false, status: 'unavailable', count: 0, videos: [], error: '首页推荐接口当前不可用' },
+    { ok: false, choice: 'prefer-not-to-share', fact: '本轮不再尝试披露。' },
+  ]) {
+    await t.test(receipt.status ?? receipt.choice, async () => {
+      const stub = createToolStub({ videos: [], home: JSON.stringify(receipt) })
+      const result = await runSurfWorkflow({
+        callTool: stub.callTool,
+        config: { keywords: ['候鸟'], retryDelayMs: 0 },
+      })
+      assert.equal(result.ok, true)
+      assert.equal(stub.calls.filter(call => call.name === 'bili_home_recommendations').length, 1)
+      assert.equal(stub.calls.filter(call => call.name === 'bili_search').length, 1)
+      assert.equal(result.diagnostics[0].attempts, 1)
+      assert.doesNotMatch(JSON.stringify(result), /首页推荐|本轮不再尝试披露/)
+    })
+  }
+})
+
+test('keeps explicit Life retry and cooldown diagnostics without forwarding transport text', async (t) => {
+  const cases = [
+    ['transport timeout', Object.assign(new Error('synthetic error details'), { transportCode: 'request-timeout' }), 'timeout', 3],
+    ['read budget', { ok: false, blocked: true, status: 'shared-budget-deferred', reason: 'minute-budget' }, 'rate-limited', 1],
+    ['held read', { ok: false, blocked: true, status: 'reservation-held' }, 'result-unknown', 1],
+    ['explicit scope change', { ok: false, reason: 'life-read-scope-changed' }, 'paused', 1],
+  ]
+  for (const [label, reply, expected, attempts] of cases) {
+    await t.test(label, async () => {
+      const calls = []
+      const result = await runSurfWorkflow({
+        config: { keywords: ['候鸟'], retryDelayMs: 0 },
+        callTool: async name => {
+          calls.push(name)
+          if (name === 'bili_home_recommendations') return { ok: true, count: 0, videos: [] }
+          if (reply instanceof Error) throw reply
+          return JSON.stringify(reply)
+        },
+      })
+      assert.equal(result.errorCode, expected)
+      assert.deepEqual(result.diagnostics, [{ code: expected, tool: 'bili_search', attempts }])
+      assert.deepEqual(calls, ['bili_home_recommendations', ...Array(attempts).fill('bili_search')])
+      assert.doesNotMatch(JSON.stringify(result), /synthetic error details/)
+    })
+  }
+})
+
+test('projects one Life comment excerpt and discards a rate-limited partial list', async () => {
+  const bvid = 'BV1ab411c7XY'
+  const content = '我想了解候鸟监测结果是否有公开下载渠道。'
+  const row = { rpid: 14357, mid: 889, user: 'synthetic user', content, top_replies: [{ content: 'synthetic reply' }] }
+  const stubs = [
+    createToolStub({ videos: [video(bvid, '候鸟迁徙')], subtitles: { [bvid]: caption(bvid, '候鸟迁徙季节需要连续观察。') },
+      comments: { [bvid]: JSON.stringify({ bvid, count: 1, comments: [row] }) } }),
+    createToolStub({ videos: [video(bvid, '候鸟迁徙')], subtitles: { [bvid]: caption(bvid, '候鸟迁徙季节需要连续观察。') },
+      comments: { [bvid]: JSON.stringify({ bvid, count: 1, comments: [row], error: 'ResponseCodeException: 错误码：-412 synthetic error details' }) } }),
+  ]
+  const config = { keywords: ['候鸟'], retryDelayMs: 0 }
+  const [verified, limited] = await Promise.all(stubs.map(stub => runSurfWorkflow({ callTool: stub.callTool, config })))
+  assert.ok(verified.items[0].evidence.some(value => value.includes('公开评论 #14357')))
+  assert.ok(verified.items[0].inference.some(value => value.includes('读者观点')))
+  assert.equal(verified.items[0].facts.some(value => value.includes('公开评论')), false)
+  assert.doesNotMatch(JSON.stringify(verified), /synthetic user|synthetic reply|公开下载渠道/)
+  assert.ok(limited.diagnostics.some(value => value.code === 'rate-limited' && value.tool === 'bili_comments'))
+  assert.doesNotMatch(JSON.stringify(limited), /公开评论|synthetic error details/)
+})
+
+test('fills missing publication time when the same BV appears in search after the home feed', async () => {
+  const bvid = 'BV1ab411c7XY'
+  const stub = createToolStub({
+    home: { ok: true, source: 'homepage_recommend', count: 1, videos: [{ bvid, title: '候鸟迁徙' }] },
+    videos: [video(bvid, '候鸟迁徙', { pubdate: 1704067200 })],
+    subtitles: { [bvid]: caption(bvid, '候鸟迁徙季节需要连续观察。') },
+  })
+  const result = await runSurfWorkflow({ callTool: stub.callTool, config: { keywords: ['候鸟'] } })
+  assert.equal(result.candidateCount, 1)
+  assert.equal(result.deepReadCount, 1)
+  assert.deepEqual(result.items[0].freshness, { status: 'verified', publishedAt: '2024-01-01T00:00:00.000Z' })
+})
+
+test('does not infer publication time from coercible values or future dates', async (t) => {
+  for (const invalid of [true, [], '2', '2024-02-30', '3000-01-01T00:00:00.000Z', 1893456000000]) {
+    await t.test(JSON.stringify(invalid), async () => {
+      const bvid = 'BV1ab411c7XY'
+      const stub = createToolStub({
+        videos: [video(bvid, '候鸟迁徙')],
+        details: { [bvid]: { bvid, title: '候鸟迁徙', pubdate: invalid } },
+        subtitles: { [bvid]: caption(bvid, '候鸟迁徙季节需要连续观察。') },
+      })
+      const result = await runSurfWorkflow({
+        callTool: stub.callTool,
+        config: { keywords: ['候鸟'] },
+        now: () => new Date('2026-12-28T01:00:00.000Z'),
+      })
+      assert.deepEqual(result.items[0].freshness, { status: 'unavailable', reason: 'publication-time-unavailable' })
+    })
+  }
+})
