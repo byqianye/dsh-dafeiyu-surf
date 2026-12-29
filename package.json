@@ -4,13 +4,15 @@
   "private": true,
   "description": "DSH Go Android plugin for evidence-based, read-only surfing in the dafeiyu-life main Session",
   "type": "module",
-  "main": "lib/index.js",
+  "main": "index.js",
   "files": [
+    "index.js",
     "lib",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "NOTICE.md"
+    "NOTICE.md",
+    "docs"
   ],
   "scripts": {
     "test": "node --test",
@@ -18,13 +20,13 @@
   },
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.3.0-alpha.1 <0.4.0-0"
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "*"
+    "@deepseek-ai/dsh-llm": "*"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-tools": {
+    "@deepseek-ai/dsh-llm": {
       "optional": true
     }
   },
