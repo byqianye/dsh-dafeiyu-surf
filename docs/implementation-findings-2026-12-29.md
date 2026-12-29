@@ -12,7 +12,11 @@ Life v2.8.7 公开代码把 B 站读取工具注册到 Host 级 registry，没�
 
 Surf 不能仅根据工具名可见、bili_status 成功或操作人点击“开始”来证明身份。当前 Host adapter 对未提供正式绑定 proof 的 Session 拒绝 B 站读取和 Schedule 写入。要释放这个门禁，Life 必须公开绑定确切 Agent、且会在重绑定或撤权后失效的 capability。对应工程需求在 issue #8 跟踪。
 
-用户维护的关键词是当下唯一可依赖的冲浪范围输入。缺少关键词时 Surf 停止本轮。已审阅的 RC2 运行时中也没有确认网页正文搜索工具，网页来源尚未实现。Life B 站搜索回执没有稳定发布日期字段时，不能声称按新鲜度排序。
+用户维护的关键词是当前已核实的冲浪范围输入。缺少可用关键词时 Surf 停止本轮。Life 回执不给出可靠发布时间时，日报标明新鲜度不可核验。
+
+## 网页和远程视觉
+
+Engine RC2 已包含网页搜索和正文工具。默认 HTTP 正文路由允许访问非公网地址，待确认受限公开路由后接入。Life 公开观看流程也无法保证仅少量远程抽帧和只读。 [网页 #12](https://github.com/byqianye/dsh-dafeiyu-surf/issues/12) · [抽帧 #13](https://github.com/byqianye/dsh-dafeiyu-surf/issues/13)
 
 ## Android 和数据目录限制
 
