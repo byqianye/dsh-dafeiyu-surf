@@ -222,7 +222,7 @@ DSH Go 内打开的 Web 设置页，包含六个页签。
 
 ### 6.2 主 Session 命令
 
-至少提供五种语义命令：开始冲浪、暂停冲浪、查看状态、查看日报、运行诊断。具体命令名在开发前核查 DSH 接口后固定，写进 spec。
+固定提供五个主 Session 命令。`/surf run` 开始冲浪，`/surf pause` 暂停冲浪，`/surf status` 查看状态，`/surf report` 查看日报，`/surf diagnose` 运行诊断。额外参数会被拒绝，计划写入仍需 DSH 原生授权。
 
 ## 7. 安全、隐私与失败处理
 

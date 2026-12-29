@@ -47,10 +47,19 @@ test('uses the v4 defaults and persists only accepted configuration fields', asy
       scheduleTime: '20:45',
       timezone: 'Asia/Shanghai',
       limits: { candidates: 10, deepReads: 3, kept: 2, minutes: 15 },
-      remoteVisionEnabled: true,
+      remoteVisionEnabled: false,
       retention: { reportsDays: 30, errorsDays: 1, runsDays: 30, dedupeDays: 90 },
     })
     assert.deepEqual(await storage.readConfig(), saved)
+  })
+})
+
+test('ignores the remote vision flag in existing configuration', async () => {
+  await withStorage(async (storage, root) => {
+    await writeFile(path.join(root, 'config.json'), JSON.stringify({ remoteVisionEnabled: true, keywords: ['海洋'] }))
+    const config = await storage.readConfig()
+    assert.equal(config.remoteVisionEnabled, false)
+    assert.deepEqual(config.keywords, ['海洋'])
   })
 })
 
