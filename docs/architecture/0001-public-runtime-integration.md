@@ -8,6 +8,10 @@ The v4.0 plan requires a DSH Go Android plugin that works through dafeiyu-life, 
 
 The DSH Go plugin-kit provides native app panels, commands, settings contributions, and plugin-private storage through ctx.dshGo. The current plugin-kit documentation does not provide an Agent or Schedule service through ctx.dshGo alone. DSH Engine 0.3 exposes public Agent, tool-registry, and Schedule services to Cordis plugins.
 
+The pinned DSH Go v2.3.3 ARM64 release APK was inspected. Its runtime manifest identifies DSH Engine 0.3.0-rc.2, Node 24.22.3, and DSH Go bridge 0.5.0. The package runtime floor follows that actual Engine release.
+
+The tagged DSH Go v2.3.3 manifest limits plugins to four panels, four composer commands, and four settings items. A six-section surf workspace therefore fits in one native panel with six tabs and one /surf command whose five subcommands expose run, pause, status, report, and diagnostics. The native panel requires App 2.3.3 or later.
+
 The dafeiyu-life package registers Bilibili read tools including bili_search, bili_home_recommendations, bili_video_info, bili_subtitle, and bili_comments. These tools enforce Life's own availability and read policies. Life does not expose a separate cross-plugin HTTP bridge or direct JavaScript service for Surf.
 
 ## Decision
@@ -22,9 +26,19 @@ The native panel ties confirmation to the displayed preview and then requests se
 
 When the current Agent, Life marker tools, Bilibili read tools, or Schedule service are missing, record a bounded diagnostic and stop the requested operation. Optional web search is available only when the same Agent exposes a suitable public host tool.
 
+### Verified release-boundary finding
+
+The public Life v2.8.7 source registers Bilibili tools in the Host-wide tool registry. It does not provide a third-party proof of the current Agent's configured Life main-Session identity. The tool bili_growth_recall returns mixed approved growth and relationship context rather than a public-interest listing. No DSH web page-body tool has been verified in the pinned 0.3.0-rc.2 runtime.
+
+Tool visibility and a successful bili_status read do not prove that one Agent is the one Life-bound main Session. Until Life publishes an identity proof bound to the exact Agent, Surf must leave the workflow unavailable. Locally maintained keywords are the only currently verified interest source. Keywords may be edited, but they cannot authorize Bilibili reads from an unverified Session. A changed upstream Life API or a user assertion must not silently replace this invariant.
+
+The v2.3.3 DSH Go Schedule patch does provide a separate native approval prompt when the acting Session is passed as actorSessionId. A delivery receipt confirms a durable inbox enqueue, not Life's processing. For secure use, startup reconciliation and schedule-change listeners must check the plugin-owned Schedule's fixed prompt, recurrence, time zone, active state, and target Session before processing an unconsumed scheduled occurrence. The Engine event is shared with other schedule catalog changes and is not replayed after restart.
+
 ## Consequences
 
 The plugin cannot be claimed compatible with a DSH 0.2 engine. The real phone's DSH Go and Engine versions must be checked before install. The DSH Go app version observed upstream does not prove the user's installed version.
+
+The build-only workflow, native settings surface, durable report formatting, and locally configured keywords can be developed and tested independently. End-to-end Life reads, a usable daily execution, and a public-web source remain blocked by the verified upstream API gaps above. Package version 0.1.0 is a target and must not be represented as a usable release while the v4.0 acceptance gates are incomplete.
 
 Offline tests can prove state transitions, read-tool allowlisting, schedule request construction, report retention, and failure handling. They cannot prove the Life plugin's runtime registration, real Bilibili reads, or 24-hour Android behavior.
 
@@ -38,3 +52,7 @@ The Life tool registry can change independently. Capability checks run against t
 - DSH Engine Schedule API: https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/schedule/schedule
 - Life tool inventory: https://github.com/minedalang/dsh-dafeiyu-life/blob/main/docs/architecture/life-tool-inventory.md
 - Life main Session Bilibili tool registration: https://github.com/minedalang/dsh-dafeiyu-life/blob/main/index.js
+- Pinned DSH Go 2.3.3 built-in schedule approval patch: https://github.com/ccch1mneyyy/dsh-Go/blob/v2.3.3/runtime/patches/dsh-schedule.diff
+- Pinned Engine Agent API: https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.2/packages/core/agent
+- Pinned Life host tool registration: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L2398-L2432
+- Life mixed growth and relationship read: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L3692-L3701
