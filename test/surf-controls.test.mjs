@@ -351,11 +351,11 @@ test('canceling a plan preview removes it without schedule or config mutations',
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
 })
 
-for (const [scenario, schedule] of [
+for (const [scenario, schedule, initialToast = '正在等待 DSH 独立授权，请查看主会话。'] of [
   ['an explicit schedule-result-unknown receipt', async () => ({ ok: false, errorCode: 'schedule-result-unknown' })],
   ['an explicit result-unknown receipt', async () => ({ ok: false, errorCode: 'result-unknown' })],
   ['a rejected schedule promise', async () => { throw new Error('no receipt') }],
-  ['a synchronous schedule exception', () => { throw new Error('no receipt') }],
+  ['a synchronous schedule exception', () => { throw new Error('no receipt') }, '操作结果未知，请先检查 DSH 自动化任务。'],
 ]) {
   test(`${scenario} freezes the preview and blocks schedule retry`, async () => {
     const harness = createHarness()
@@ -374,7 +374,7 @@ for (const [scenario, schedule] of [
     const confirmation = { value: { confirmed: true } }
     await panel.actions['prepare-plan'](scope, preview)
 
-    assert.equal(panel.actions['confirm-plan'](scope, confirmation).toast, '正在等待 DSH 独立授权，请查看主会话。')
+    assert.equal(panel.actions['confirm-plan'](scope, confirmation).toast, initialToast)
     await new Promise((resolve) => setImmediate(resolve))
     const blocked = '先检查 DSH 自动化任务，不能重试结果未知的写入。'
     assert.equal(panel.actions['clear-plan'](scope).toast, blocked)
