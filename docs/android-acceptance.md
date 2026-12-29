@@ -10,7 +10,12 @@
 node --test
 node selfcheck.mjs
 node (Join-Path $env:DSH_GO_PLUGIN_KIT 'bin/check.mjs') . --app 2.3.3 --load
+npm pack --dry-run --offline --json
 ~~~
+
+核对包名 `dsh-dafeiyu-surf`、版本 `0.1.0`、`private: true`、Node.js `>=22`、DSH Engine `>=0.3.0-rc.2 <0.4.0-0` 与 DSH Go 最低 App 版本 `2.3.3`。预览应包含 `package.json`、`index.js`、`cordis.patch.yml`、`lib/` 运行模块、README、LICENSE 和 NOTICE。排除测试、调试产物、用户数据和凭据。
+
+用 `npm pack` 从干净的候选提交生成 `.tgz`，记录 SHA-256 并保留同一文件提交验收。
 
 覆盖无关 Session、身份缺失或过期、未登录、超时、限流、解析失败、重叠、投递失败、重复候选、标题党及不可信公开资料。实际 Engine 插件安装、存储路径和 Life 通信由 P2 验证。 [官方 SDK](https://github.com/ccch1mneyyy/dsh-Go/tree/v2.3.3/sdk/plugin-kit)
 
@@ -38,4 +43,6 @@ node (Join-Path $env:DSH_GO_PLUGIN_KIT 'bin/check.mjs') . --app 2.3.3 --load
 
 验收附件只保留公开链接、有界证据、结果和脱敏错误码。主人保留原始会话 ZIP、日志和备份。分享前遮盖账号、会话 ID、设备标识、凭据和私人内容。
 
-全部门槛通过后，将验收候选与最终主分支核对，发行同一安装包与 SHA-256。交付渠道为 GitHub Release。
+P0、P1、P2 及 v4.0 验收清单全部通过后，在发行 Issue 核对候选提交、最终主分支和安装包 SHA-256。确认通过后，才在已验收的最终提交上创建 `v0.1.0` 标签并发布 GitHub Release。附上验收通过的原 `.tgz` 与 SHA-256。本项目保留 `private: true`，不运行 `npm publish`。
+
+发行说明应写明目标 Android 宿主与 Life 依赖、首版只读范围、已知限制、安装与回滚入口，以及脱敏验收证据和候选提交链接。

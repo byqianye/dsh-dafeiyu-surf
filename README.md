@@ -12,12 +12,22 @@
 
 完整首版范围见 docs/spec-v4.0.md。公开运行时接口和发布约束见 docs/architecture/0001-public-runtime-integration.md。
 
+## Android 安装与卸载
+
+`0.1.0` 是目标版本。真机验收使用候选包。正式安装包在验收通过后随 GitHub Release 提供，本项目禁止发布到 npm。
+
+1. 核对 DSH Go Android 本机引擎的版本，并确认 `dafeiyu-life` 已安装。核对 `dsh-dafeiyu-surf-0.1.0.tgz` 的来源与 SHA-256。
+2. 打开 **设置 › 插件 › 已安装 › 从本地导入**，确认安装目标为本机并选择 `.tgz`。按 App 提示启用插件或重启引擎，再在 Life 主 Session 运行 `/surf diagnose`。
+3. 回滚时先暂停 Surf 自己的定时任务，并在 DSH 自动化任务里核对任务已停用。保留 Life 及现有数据，对需要保留的 Surf 日报先做备份。然后在 **设置 › 插件 › 已安装** 打开 Surf 详情，停用或卸载，并按 App 提示重启。
+
+安装入口与卸载行为见 [DSH Go 2.3.3 插件指南](https://github.com/ccch1mneyyy/dsh-Go/blob/v2.3.3/docs/guide/zh/08-plugins.md)。
+
 ## 本地验证
 
-需要 Node.js 22 或更新版本。运行 node --test 执行离线测试，运行 node selfcheck.mjs 检查包清单和安全边界。
+在源码目录使用 Node.js 22 或更新版本。运行 `node --test` 执行离线测试，运行 `node selfcheck.mjs` 检查包清单和安全边界。
 
 首版按 [Android 验收清单](docs/android-acceptance.md) 签核。目标宿主能力、真机只读和连续运行结果在 [发行 Issue #5](https://github.com/byqianye/dsh-dafeiyu-surf/issues/5) 汇总。
 
 ## 许可
 
-本项目使用 MIT 许可，详见 LICENSE 和 NOTICE.md。
+本项目使用 MIT 许可。详见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)。
