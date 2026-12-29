@@ -138,7 +138,7 @@ test('records a verified no-subtitle read without claiming the video was underst
   assert.deepEqual(result.readKeys, [bvidKey])
 })
 
-test('caps candidates, deep reads, and kept items independently', async () => {
+test('caps candidates and deep reads before final topic deduplication', async () => {
   const topics = ['珊瑚', '鲸鱼', '海藻']
   const videos = Array.from({ length: 14 }, (_, index) => {
     const suffix = String(index).padStart(3, '0')
@@ -159,7 +159,7 @@ test('caps candidates, deep reads, and kept items independently', async () => {
 
   assert.equal(result.candidateCount, 10)
   assert.equal(result.deepReadCount, 3)
-  assert.equal(result.items.length, 3)
+  assert.equal(result.items.length, 1)
   assert.equal(result.readKeys.length, 3)
 })
 
@@ -514,6 +514,111 @@ test('combines configured and Life topics and discards off-topic recommendations
   assert.equal(stub.calls.some(call => call.args.bvid === offTopic), false)
   assert.deepEqual(stub.calls.filter(call => call.name === 'bili_search').map(call => call.args.keyword), ['海洋生态', '候鸟'])
   assert.ok(result.items[0].recommendation.includes('候鸟'))
+})
+
+test('uses ranked priority for the deep-read quota before applying final diversity', async () => {
+  const first = 'BV1ab411c7XY'
+  const second = 'BV1ab411c7XZ'
+  const otherTopic = 'BV1ab411c7XX'
+  const stub = createToolStub({
+    videos: keyword => keyword === '海洋生态'
+      ? [
+          video(first, '海洋生态项目一', { pubdate: 1760000000 }),
+          video(second, '海洋生态项目二', { pubdate: 1750000000 }),
+        ]
+      : [video(otherTopic, '珊瑚观测项目', { pubdate: 1740000000 })],
+    subtitles: {
+      [first]: caption(first, '海洋生态项目一记录了近岸水质变化和连续观测方法。'),
+      [second]: caption(second, '海洋生态项目二记录了近岸水质变化和连续观测方法。'),
+      [otherTopic]: caption(otherTopic, '珊瑚观测项目记录了水温变化和连续观测方法。'),
+    },
+  })
+
+  const result = await runSurfWorkflow({
+    callTool: stub.callTool,
+    config: { keywords: ['海洋生态', '珊瑚'], limits: { candidates: 10, deepReads: 2, kept: 3 } },
+  })
+
+  assert.deepEqual(stub.calls.filter(call => call.name === 'bili_video_info').map(call => call.args.bvid), [first, second])
+  assert.deepEqual(result.items.map(item => item.id), [first])
+})
+
+test('deduplicates configured topics when one topic contains another', async () => {
+  const broad = 'BV1ab411c7XY'
+  const narrow = 'BV1ab411c7XZ'
+  const stub = createToolStub({
+    videos: keyword => keyword === '海洋生态'
+      ? [video(broad, '海洋生态项目')]
+      : [video(narrow, '海洋生态保护项目')],
+    subtitles: {
+      [broad]: caption(broad, '海洋生态项目记录了近岸水质变化和连续观测方法。'),
+      [narrow]: caption(narrow, '海洋生态保护项目记录了近岸水质变化和连续观测方法。'),
+    },
+  })
+
+  const result = await runSurfWorkflow({
+    callTool: stub.callTool,
+    config: { keywords: ['海洋生态', '海洋生态保护'], limits: { candidates: 10, deepReads: 3, kept: 3 } },
+  })
+
+  assert.equal(result.deepReadCount, 2)
+  assert.equal(result.items.length, 1)
+})
+
+test('chooses contextual timed subtitle evidence and rejects a keyword-only caption', async (t) => {
+  await t.test('prefers a contextual timed segment over a keyword-only segment', async () => {
+    const bvid = 'BV1ab411c7XY'
+    const stub = createToolStub({
+      videos: [video(bvid, '候鸟迁徙调查')],
+      subtitles: {
+        [bvid]: caption(bvid, '候鸟。候鸟迁徙调查记录了两处湿地的连续观测方法。', {
+          timed_segments: [
+            { startSeconds: 1, endSeconds: 2, text: '候鸟。' },
+            { startSeconds: 8, endSeconds: 18, text: '候鸟迁徙调查记录了两处湿地的连续观测方法。' },
+          ],
+        }),
+      },
+    })
+
+    const result = await runSurfWorkflow({ callTool: stub.callTool, config: { keywords: ['候鸟'] } })
+
+    assert.equal(result.items.length, 1)
+    assert.ok(result.items[0].evidence.some(value => value.includes('00:08') && value.includes('连续观测方法')))
+    assert.equal(result.items[0].evidence.some(value => value.includes('00:01')), false)
+  })
+
+  await t.test('does not recommend a caption containing only the keyword', async () => {
+    const bvid = 'BV1ab411c7XZ'
+    const stub = createToolStub({
+      videos: [video(bvid, '候鸟观察')],
+      subtitles: { [bvid]: caption(bvid, '候鸟。') },
+    })
+
+    const result = await runSurfWorkflow({ callTool: stub.callTool, config: { keywords: ['候鸟'] } })
+
+    assert.deepEqual(result.items, [])
+  })
+})
+
+test('omits comments without a contextual match to the selected topic', async () => {
+  const bvid = 'BV1ab411c7XY'
+  const stub = createToolStub({
+    videos: [video(bvid, '候鸟观察')],
+    subtitles: { [bvid]: caption(bvid, '候鸟迁徙需要记录水位变化。') },
+    comments: {
+      [bvid]: {
+        bvid,
+        count: 1,
+        comments: [{ rpid: 14357, content: '我刚修好发动机，下周再去旅游。' }],
+      },
+    },
+  })
+
+  const result = await runSurfWorkflow({ callTool: stub.callTool, config: { keywords: ['候鸟'] } })
+
+  assert.equal(result.items.length, 1)
+  assert.equal(result.items[0].evidence.some(value => value.includes('公开评论')), false)
+  assert.deepEqual(result.items[0].inference, [])
 })
 
 test('supplements with relevant hot videos and rejects partial or mismatched public comments', async () => {
