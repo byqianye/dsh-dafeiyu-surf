@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -201,6 +201,29 @@ test('removes reports after 30 days and returns newest reports first', async () 
     await assert.rejects(readFile(expiredPath), (error) => error.code === 'ENOENT')
   }, () => current)
 })
+
+test('rejects listing and reading through a linked reports directory', async () => {
+  const current = new Date('2029-04-03T09:02:00.000Z')
+  await withStorage(async (_, fixtureRoot) => {
+    const root = path.join(fixtureRoot, 'plugin-data')
+    const outsideRoot = path.join(fixtureRoot, 'outside')
+    const outsideStorage = createSurfStorage({ root: outsideRoot, now: () => current })
+    const report = { runId: 'outside-run', createdAt: current, markdown: '# Fixture report' }
+    await outsideStorage.saveReport(report)
+    assert.equal(await outsideStorage.readReport(report.runId), report.markdown)
+
+    const reportsRoot = path.join(root, 'reports')
+    await mkdir(root)
+    await symlink(path.join(outsideRoot, 'reports'), reportsRoot, 'junction')
+    try {
+      const storage = createSurfStorage({ root, now: () => current })
+      await assert.rejects(storage.listReports(), { code: 'storage-unsafe-directory' })
+      await assert.rejects(storage.readReport(report.runId), { code: 'storage-unsafe-directory' })
+    } finally {
+      await unlink(reportsRoot)
+    }
+  })
+})
 test('keeps error records for seven days and never persists caller-supplied detail', async () => {
   const current = new Date('2029-04-03T09:02:00.000Z')
   const now = () => current
@@ -280,3 +303,44 @@ test('applies configured retention to run history and hashed dedupe keys', async
     }])
   }, () => current)
 })
+
+for (const readBeforeExtending of [true, false]) {
+  const operation = readBeforeExtending ? 'reading state' : 'extending retention'
+  test(operation + ' durably removes expired runs and dedupe keys', async () => {
+    let current = new Date('2029-04-01T09:02:00.000Z')
+    const now = () => current
+    await withStorage(async (storage, root) => {
+      await storage.writeConfig({ retention: { runsDays: 1, dedupeDays: 1 } })
+      const run = {
+        runId: 'expired-run',
+        trigger: 'manual',
+        state: 'done',
+        startedAt: current.toISOString(),
+        deadlineAt: '2029-04-01T09:15:00.000Z',
+      }
+      const entry = { key: createDedupeKey('BV1expired'), at: current.toISOString() }
+      const saved = await storage.writeState({ runs: [run], seenKeys: [entry] })
+      assert.equal(saved.runs.length, 1)
+      assert.equal(saved.seenKeys.length, 1)
+
+      current = new Date('2029-04-03T09:02:00.000Z')
+      const expected = { ...saved, runs: [], seenKeys: [] }
+      const readPersistedState = async () => JSON.parse(await readFile(path.join(root, 'state.json'), 'utf8'))
+      if (readBeforeExtending) {
+        assert.deepEqual(await storage.readState(), expected)
+        assert.deepEqual(await readPersistedState(), expected)
+      }
+
+      await storage.writeConfig({ retention: { runsDays: 7, dedupeDays: 7 } })
+      assert.deepEqual(await readPersistedState(), expected)
+      const reopened = createSurfStorage({ root, now })
+      assert.deepEqual((await reopened.readConfig()).retention, {
+        reportsDays: 30,
+        errorsDays: 7,
+        runsDays: 7,
+        dedupeDays: 7,
+      })
+      assert.deepEqual(await reopened.readState(), expected)
+    }, now)
+  })
+}
