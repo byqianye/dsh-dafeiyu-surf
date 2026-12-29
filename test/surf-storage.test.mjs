@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import fsPromises from 'node:fs/promises'
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -102,6 +104,18 @@ test('normalizes and persists only allowlisted Session state fields', async () =
   })
 })
 
+test('preserves a bounded opaque main Session identifier exactly across reopen', async () => {
+  await withStorage(async (storage, root) => {
+    const mainSessionId = ' life/main\\android'.padEnd(255, 'x') + ' '
+    assert.equal(mainSessionId.length, 256)
+    await storage.writeState({ mainSessionId })
+
+    const reopened = createSurfStorage({ root })
+    assert.equal((await reopened.readState()).mainSessionId, mainSessionId)
+    assert.equal((await reopened.writeState({ mainSessionId: 'with\ncontrol' })).mainSessionId, null)
+  })
+})
+
 test('hashes canonical identifiers without preserving source URLs', () => {
   assert.equal(
     createDedupeKey('https://example.com/video?id=1#frame'),
@@ -136,6 +150,28 @@ test('writes configuration and state by atomic replacement without temp-file res
     assert.ok(files.includes('state.json'))
     assert.equal(files.some((name) => name.endsWith('.tmp')), false)
     assert.deepEqual(await storage.readConfig().then((config) => config.keywords), ['机器学习'])
+  })
+})
+
+test('preserves the previous state and cleans its temporary file when replacement fails', async (t) => {
+  await withStorage(async (storage, root) => {
+    const saved = await storage.writeState({ paused: true })
+    const statePath = path.join(root, 'state.json')
+    const previous = await readFile(statePath, 'utf8')
+    const replace = t.mock.method(fsPromises, 'rename', async () => {
+      throw Object.assign(new Error('fixture replacement failure'), { code: 'EACCES' })
+    })
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(storage.writeState({ paused: false }),
+        (error) => error.code === 'storage-write-failed' && error.cause?.code === 'EACCES')
+    } finally {
+      replace.mock.restore()
+      syncBuiltinESMExports()
+    }
+    assert.equal(await readFile(statePath, 'utf8'), previous)
+    assert.deepEqual(await readdir(root), ['state.json'])
+    assert.deepEqual(await storage.readState(), saved)
   })
 })
 
@@ -202,7 +238,7 @@ test('removes reports after 30 days and returns newest reports first', async () 
   }, () => current)
 })
 
-test('rejects listing and reading through a linked reports directory', async () => {
+test('rejects listing, reading and writing through a linked reports directory', async () => {
   const current = new Date('2029-04-03T09:02:00.000Z')
   await withStorage(async (_, fixtureRoot) => {
     const root = path.join(fixtureRoot, 'plugin-data')
@@ -219,11 +255,77 @@ test('rejects listing and reading through a linked reports directory', async () 
       const storage = createSurfStorage({ root, now: () => current })
       await assert.rejects(storage.listReports(), { code: 'storage-unsafe-directory' })
       await assert.rejects(storage.readReport(report.runId), { code: 'storage-unsafe-directory' })
+      await assert.rejects(storage.saveReport(report), { code: 'storage-unsafe-directory' })
     } finally {
       await unlink(reportsRoot)
     }
   })
 })
+
+test('rejects directory links within the storage boundary', async () => {
+  await withStorage(async (_, fixtureRoot) => {
+    const boundary = path.join(fixtureRoot, 'home')
+    const outside = path.join(fixtureRoot, 'outside')
+    const pluginDir = path.join(boundary, 'plugins', 'surf')
+    const root = path.join(pluginDir, 'data')
+    await mkdir(path.dirname(pluginDir), { recursive: true })
+    await mkdir(outside)
+
+    const checkStorage = async () => {
+      const current = new Date('2029-04-03T09:02:00.000Z')
+      const storage = createSurfStorage({ root, trustedRoot: boundary, now: () => current })
+      for (const operation of [
+        () => storage.readConfig(),
+        () => storage.writeConfig({}),
+        () => storage.readState(),
+        () => storage.writeState({}),
+        () => storage.readErrors(),
+        () => storage.appendError({ code: 'timeout' }),
+        () => storage.listReports(),
+        () => storage.readReport('fixture-run'),
+        () => storage.saveReport({ runId: 'fixture-run', createdAt: current, markdown: '# Fixture' }),
+      ]) {
+        await assert.rejects(operation(), { code: 'storage-unsafe-directory' })
+      }
+      assert.deepEqual(await readdir(outside), [])
+    }
+
+    await symlink(outside, pluginDir, 'junction')
+    try {
+      await checkStorage()
+    } finally {
+      await unlink(pluginDir)
+    }
+    await mkdir(pluginDir)
+    await symlink(outside, root, 'junction')
+    try {
+      await checkStorage()
+    } finally {
+      await unlink(root)
+    }
+  })
+})
+
+test('allows a host-provided boundary alias and rejects roots outside its path', async () => {
+  await withStorage(async (_, fixtureRoot) => {
+    const home = path.join(fixtureRoot, 'home')
+    const alias = path.join(fixtureRoot, 'alias')
+    await mkdir(home)
+    await symlink(home, alias, 'junction')
+    try {
+      assert.throws(() => createSurfStorage({ root: home, trustedRoot: alias }), {
+        code: 'invalid-storage-root',
+      })
+      const storage = createSurfStorage({ root: path.join(alias, 'data'), trustedRoot: alias })
+      await storage.writeConfig({ keywords: ['公开测试'] })
+      const saved = JSON.parse(await readFile(path.join(home, 'data', 'config.json'), 'utf8'))
+      assert.deepEqual(saved.keywords, ['公开测试'])
+    } finally {
+      await unlink(alias)
+    }
+  })
+})
+
 test('keeps error records for seven days and never persists caller-supplied detail', async () => {
   const current = new Date('2029-04-03T09:02:00.000Z')
   const now = () => current
@@ -254,6 +356,43 @@ test('keeps error records for seven days and never persists caller-supplied deta
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('rewrites legacy error records with only allowlisted fields without losing valid entries', async () => {
+  const current = new Date('2029-04-03T09:02:00.000Z')
+  await withStorage(async (storage, root) => {
+    const errorsPath = path.join(root, 'errors.json')
+    const record = { code: 'timeout', at: current.toISOString(), message: 'fixture old detail', extra: 'fixture' }
+    await writeFile(errorsPath, JSON.stringify([record]))
+
+    const entries = await storage.readErrors()
+    assert.deepEqual(entries, [{ code: record.code, at: record.at, message: '冲浪超时。' }])
+    assert.deepEqual(JSON.parse(await readFile(errorsPath, 'utf8')), entries)
+  }, () => current)
+})
+
+test('extending retention cannot bring back an expired report or error', async () => {
+  let current = new Date('2029-04-01T09:02:00.000Z')
+  await withStorage(async (storage, root) => {
+    await storage.writeConfig({ retention: { reportsDays: 1, errorsDays: 1 } })
+    await storage.saveReport({ runId: 'old-run', createdAt: current, markdown: '# Old report' })
+    await storage.appendError({ code: 'timeout' })
+
+    current = new Date('2029-04-01T21:02:00.000Z')
+    await storage.saveReport({ runId: 'new-run', createdAt: current, markdown: '# New report' })
+    const newError = await storage.appendError({ code: 'rate-limited' })
+    const reportPath = path.join(root, 'reports', 'old-run.md')
+    const errorsPath = path.join(root, 'errors.json')
+    assert.ok(await readFile(reportPath, 'utf8'))
+    assert.equal(JSON.parse(await readFile(errorsPath, 'utf8')).length, 2)
+
+    current = new Date('2029-04-02T09:02:00.000Z')
+    await storage.writeConfig({ retention: { reportsDays: 30, errorsDays: 7 } })
+    await assert.rejects(readFile(reportPath), { code: 'ENOENT' })
+    assert.deepEqual(JSON.parse(await readFile(errorsPath, 'utf8')), [newError])
+    assert.deepEqual((await storage.listReports()).map(({ id }) => id), ['new-run'])
+    assert.deepEqual(await storage.readErrors(), [newError])
+  }, () => current)
 })
 
 test('reports corrupted JSON with a stable, actionable storage code', async () => {
