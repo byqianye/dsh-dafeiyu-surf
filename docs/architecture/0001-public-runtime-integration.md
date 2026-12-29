@@ -26,11 +26,11 @@ When the current Agent, Life marker tools, Bilibili read tools, or Schedule serv
 
 ### Verified release-boundary finding
 
-The public Life v2.8.7 source registers Bilibili tools in the Host-wide tool registry. It does not provide a third-party proof of the current Agent's configured Life main-Session identity. The tool bili_growth_recall returns mixed approved growth and relationship context rather than a public-interest listing. No DSH web page-body tool has been verified in the pinned 0.3.0-rc.2 runtime.
+The public Life v2.8.7 source registers Bilibili tools in the Host-wide tool registry. It does not provide a third-party proof of the current Agent's configured Life main-Session identity. The tool bili_growth_recall returns mixed approved growth and relationship context rather than a public-interest listing. The pinned Engine RC2 provides `web_search` and `web_fetch`. The default HTTP fetch provider permits non-public destinations. Search must use an authorized Agent route with a verified query-only request, and page-body reads require public-destination enforcement on every connection (issue #12). The Life preview worker remains internal, and its public watch workflow can download a complete video or record observations. Remote sampling requires a bounded, read-only public capability (issue #13).
 
 Tool visibility and a successful bili_status read do not prove that one Agent is the one Life-bound main Session. Until Life publishes an identity proof bound to the exact Agent, Surf must leave the workflow unavailable. Locally maintained keywords are the only currently verified interest source. Keywords may be edited, but they cannot authorize Bilibili reads from an unverified Session. A changed upstream Life API or a user assertion must not silently replace this invariant.
 
-The v2.3.3 DSH Go Schedule patch does provide a separate native approval prompt when the acting Session is passed as actorSessionId. A delivery receipt confirms a durable inbox enqueue, not Life's processing. For secure use, startup reconciliation and schedule-change listeners must check the plugin-owned Schedule's fixed prompt, recurrence, time zone, active state, and target Session before processing an unconsumed scheduled occurrence. The Engine event is shared with other schedule catalog changes and is not replayed after restart.
+The v2.3.3 DSH Go Schedule patch does provide a separate native approval prompt when the acting Session is passed as actorSessionId. A delivery receipt confirms a durable inbox enqueue, not Life's processing. For secure use, startup reconciliation and schedule-change listeners must check the plugin-owned Schedule's fixed prompt, recurrence, time zone, active state, and target Session before processing an unconsumed scheduled occurrence. The Engine event is shared with other schedule catalog changes and is not replayed after restart. The stored receipt has timestamps, a target, and a message ID. The receipt omits the trigger type. Safe consumption requires a verifiable occurrence source and a durable claim keyed by the authorized task and its local date. The native path pauses with an approved update because deletion in the pinned host skips approval.
 
 ## Consequences
 
@@ -54,3 +54,6 @@ The Life tool registry can change independently. Capability checks run against t
 - Pinned Engine Agent API: https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.2/packages/core/agent
 - Pinned Life host tool registration: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L2398-L2432
 - Life mixed growth and relationship read: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L3692-L3701
+- Pinned Engine HTTP fetch provider scope: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/web/web-fetch-http/README.md#L128-L136
+- Pinned Engine Schedule receipt and history types: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/schedule/schedule/src/types.ts#L396-L455
+- Pinned Life preview scope: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/lib/scoped-host-vision-read.mjs#L45-L61

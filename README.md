@@ -6,7 +6,7 @@
 
 目标版本公开的 DSH API 中没有 Life 绑定主 Session 的第三方身份验证 capability，也没有受范围限制的 Life 公开兴趣列表。Life 当前 B 站工具在 Host 级注册。这意味着工具列表与 bili_status 读成功不能证明调用来自唯一 Life 主 Session。
 
-在 dafeiyu-life 提供绑定当前 Agent 的正式证明前，Surf 会拒绝 B 站读取和日报计划，并显示身份无法核实诊断。公开网页正文工具也未在目标 Engine 版本确认。本仓库中的独立工作流、存储和界面可作实现基线，尚未构成 v4.0 的可用版。
+在 dafeiyu-life 提供绑定当前 Agent 的正式证明前，Surf 会拒绝 B 站读取和日报计划，并显示身份无法核实诊断。目标 Engine 提供网页工具。默认正文路由允许非公网地址，Surf 接入前需要受限的公开路由。远程抽帧也需要 Life 提供专用只读能力。
 
 插件不得访问 B 站 Cookie 或 Life 私有文件，不得注册平台写入工具，不得启动另一个 Agent 或自行调度。每日任务使用 DSH Schedule，并以当前主 Session 为目标。
 
@@ -16,7 +16,7 @@
 
 需要 Node.js 22 或更新版本。运行 node --test 执行离线测试，运行 node selfcheck.mjs 检查包清单和安全边界。
 
-满足 Life Session 身份证明能力、真实 B 站只读验证、目标 Android 安装运行和连续 24 小时验收前，不标记 v0.1.0 为可用发布。
+首版按 [Android 验收清单](docs/android-acceptance.md) 签核。目标宿主能力、真机只读和连续运行结果在 [发行 Issue #5](https://github.com/byqianye/dsh-dafeiyu-surf/issues/5) 汇总。
 
 ## 许可
 
