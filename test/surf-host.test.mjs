@@ -384,7 +384,8 @@ async function withLifecycleHost(t, run) {
     agents: { get: (id) => id === agent.id ? agent : undefined },
     sessions: { flush: async (session) => session === agent.session },
     tools: {
-      getAll: () => ['bili_search', 'bili_video_info', 'bili_subtitle'].map((name) => ({ name })),
+      getAll: () => ['bili_search', 'bili_video_info', 'bili_subtitle', 'web_search', 'web_fetch']
+        .map((name) => ({ name })),
       async execute({ calls: [call], signal }) {
         toolCalls.push(call.name)
         entered.resolve(signal)
@@ -430,6 +431,22 @@ test('attributes a manually requested report follow-up to Surf', async (t) => {
     assert.equal(result.ok, true)
     assert.equal(deliveries.length, 1)
     assert.deepEqual(deliveries[0].source, { kind: 'dsh-dafeiyu-surf' })
+  })
+})
+
+test('diagnoses the blocked web routes without calling visible web tools during a verified run', async (t) => {
+  await withLifecycleHost(t, async ({ host, release, start, toolCalls }) => {
+    const diagnosis = await host.diagnose(lifeScope)
+    assert.equal(diagnosis.ok, true)
+    assert.deepEqual(diagnosis.checks.filter(({ code }) => code.startsWith('web-')), [
+      { code: 'web-search-query-boundary-unverifiable', ok: false, required: false },
+      { code: 'web-fetch-public-boundary-unverifiable', ok: false, required: false },
+    ])
+    assert.deepEqual(toolCalls, [])
+
+    release.resolve()
+    assert.equal((await start()).ok, true)
+    assert.deepEqual(toolCalls, ['bili_search'])
   })
 })
 

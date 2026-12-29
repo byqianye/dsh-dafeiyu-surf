@@ -46,6 +46,12 @@ Tool visibility and a successful bili_status read do not prove that one Agent is
 
 The v2.3.3 DSH Go Schedule patch does provide a separate native approval prompt when the acting Session is passed as actorSessionId. A delivery receipt confirms a durable inbox enqueue, not Life's processing. For secure use, startup reconciliation and schedule-change listeners must check the plugin-owned Schedule's fixed prompt, recurrence, time zone, active state, and target Session before processing an unconsumed scheduled occurrence. The Engine event is shared with other schedule catalog changes and is not replayed after restart. The stored receipt has timestamps, a target, and a message ID. The receipt omits the trigger type. Safe consumption requires a verifiable occurrence source and a durable claim keyed by the authorized task and its local date. The native path pauses with an approved update because deletion in the pinned host skips approval.
 
+### Public web routes (issue #12)
+
+Surf keeps both web routes disabled and reports separate, non-blocking diagnostics. RC2's built-in `web_search` accepts `queries` and requires the explicit calling Agent. The DeepSeek Search API provider reads the ambient initiating Session to derive `ori_question` and select its authentication route. `ctx.agents.withoutInitiator()` would remove that ambient Session while preserving the explicit Agent passed to the tool batch. The public Web service selects the provider at dispatch from live configuration and the model route. Its provider list exposes metadata and offers no per-call way to require a verified keyword-only provider. Removing the initiator also makes the Search API apply its credential rules for requests outside a Session.
+
+The built-in HTTP fetch provider permits private destinations. The DeepSeek Fetch API reports the requested URL as the result URL. A body-reading capability must guarantee anonymous retrieval, public destinations on every connection, and a verifiable final URL. Search excerpts are suitable for screening only. Treat returned text as untrusted data and require bounded body evidence before including a finding in a report.
+
 ## Consequences
 
 The plugin cannot be claimed compatible with a DSH 0.2 engine. The real phone's DSH Go and Engine versions must be checked before install. The DSH Go app version observed upstream does not prove the user's installed version.
@@ -70,6 +76,10 @@ The Life tool registry can change independently. Capability checks run against t
 - Pinned Life host tool registration: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L2398-L2432
 - Life mixed growth and relationship read: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L3692-L3701
 - Pinned Engine HTTP fetch provider scope: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/web/web-fetch-http/README.md#L128-L136
+- Pinned Engine Search API and Fetch API request and receipt behavior: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/web/web-deepseek-api/README.md#L60-L78
+- Pinned Engine initiator boundary: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/docs/subsystems/core.md#L722-L733
+- Pinned Engine web tool's explicit Agent and query handling: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/web/tool-web/src/search.ts#L399-L409
+- Pinned Engine web provider listing and execution-time selection: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/web/web/src/index.ts#L169-L238
 - Pinned Engine Schedule receipt and history types: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/schedule/schedule/src/types.ts#L396-L455
 - Pinned Life preview scope: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/lib/scoped-host-vision-read.mjs#L45-L61
 - Pinned Life public watch entry and local transcription: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L3096-L3105 and https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L2748-L2779

@@ -199,6 +199,8 @@ test('diagnostics display only allowlisted codes and require confirmation before
     { code: 'timeout', ok: false },
     { code: 'rate-limited', ok: false },
     { code: 'interest-unavailable', ok: false },
+    { code: 'web-search-query-boundary-unverifiable', ok: false, required: false },
+    { code: 'web-fetch-public-boundary-unverifiable', ok: false, required: false },
     { code: 'C:/private/secret Cookie=hidden', ok: false },
   ], error: 'C:/private/secret Cookie=hidden' })
   registerSurfControls(harness.dshGo, harness.actions)
@@ -222,6 +224,8 @@ test('diagnostics display only allowlisted codes and require confirmation before
     '冲浪已暂停。',
     '读取超时。',
     'B 站读取受限。',
+    '网页搜索未启用。无法核实宿主搜索路由只发送已授权关键词。',
+    '网页正文读取未启用。无法核实宿主匿名访问且每次跳转都限于公网。',
   ]) assert.ok(snapshots[0].diagnosticsText.includes(message), message)
   assert.match(snapshots[0].diagnosticsText, /可验证的 Life 兴趣接口/u)
   assert.match(snapshots[0].diagnosticsText, /缺少.*公开只读.*远程抽帧/u)
