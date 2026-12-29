@@ -364,9 +364,10 @@ async function withLifecycleHost(t, run) {
   const hosts = []
   let verified = true
   let onMessage = () => {}
-  const agent = { id: lifeScope.sessionId, followup: (message) => deliveries.push(message) }
+  const agent = { id: lifeScope.sessionId, session: { id: lifeScope.sessionId }, followup: (message) => deliveries.push(message) }
   const ctx = {
     agents: { get: (id) => id === agent.id ? agent : undefined },
+    sessions: { flush: async (session) => session === agent.session },
     tools: {
       getAll: () => ['bili_search', 'bili_video_info', 'bili_subtitle'].map((name) => ({ name })),
       async execute({ calls: [call], signal }) {
@@ -510,7 +511,8 @@ test('reconciles orphaned nonterminal records on restart without replaying any d
     }))
     assert.equal((await host.status(lifeScope)).state, 'failed')
     const { runs } = await storage.readState()
-    assert.ok(runs.every((run) => run.state === 'failed' && run.endedAt && run.errorCode === 'interrupted'))
+    assert.ok(runs.every((run) => run.state === 'failed' && run.endedAt))
+    assert.deepEqual(runs.map((run) => run.errorCode), [...phases.slice(0, -1).map(() => 'interrupted'), 'delivery-unknown'])
     assert.deepEqual(toolCalls, [])
     assert.deepEqual(deliveries, [])
   })

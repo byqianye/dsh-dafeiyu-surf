@@ -26,6 +26,12 @@ The native panel ties confirmation to the displayed preview and then requests se
 
 When the current Agent, Life marker tools, Bilibili read tools, or Schedule service are missing, record a bounded diagnostic and stop the requested operation. Optional web search is available only when the same Agent exposes a suitable public host tool.
 
+### Daily report delivery
+
+Surf writes the Markdown report before delivering a bounded summary to the verified Life main Session. Both outputs build Bilibili links from validated BV IDs and use public evidence excerpts. The Session summary shares a 1,800-code-unit budget across up to three items so each has room for its own link, facts, inference, recommendation, and evidence.
+
+The pinned Engine's public `Agent.followup` queues the message and `ctx.sessions.flush(session)` confirms that at least one persistence listener completed and none rejected. Surf records success only for a `true` flush result. A send attempt without that result yields `delivery-unknown`. Surf retains the report and deduplication keys and never automatically resends that report. Confirmation covers durable enqueue into the Session inbox. Life processes the message independently.
+
 ### Verified release-boundary finding
 
 The public Life v2.8.7 source registers Bilibili tools in the Host-wide tool registry. It does not provide a third-party proof of the current Agent's configured Life main-Session identity. The tool bili_growth_recall returns mixed approved growth and relationship context rather than a public-interest listing. The pinned Engine RC2 provides `web_search` and `web_fetch`. The default HTTP fetch provider permits non-public destinations. Search must use an authorized Agent route with a verified query-only request, and page-body reads require public-destination enforcement on every connection (issue #12). The Life preview worker remains internal, and its public watch workflow can download a complete video or record observations. Remote sampling requires a bounded, read-only public capability (issue #13).
@@ -54,6 +60,7 @@ The Life tool registry can change independently. Capability checks run against t
 - Life main Session Bilibili tool registration: https://github.com/minedalang/dsh-dafeiyu-life/blob/main/index.js
 - Pinned DSH Go 2.3.3 built-in schedule approval patch: https://github.com/ccch1mneyyy/dsh-Go/blob/v2.3.3/runtime/patches/dsh-schedule.diff
 - Pinned Engine Agent API: https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.2/packages/core/agent
+- Pinned Engine SessionStore and flush receipt: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/core/session-store/src/index.ts
 - Pinned Life host tool registration: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L2398-L2432
 - Life mixed growth and relationship read: https://github.com/minedalang/dsh-dafeiyu-life/blob/v2.8.7/index.js#L3692-L3701
 - Pinned Engine HTTP fetch provider scope: https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/web/web-fetch-http/README.md#L128-L136
