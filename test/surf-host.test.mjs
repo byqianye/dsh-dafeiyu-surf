@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs, { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
@@ -281,6 +282,41 @@ test('rechecks the exact Life proof after report I/O before returning report dat
     const denied = { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] }
     assert.deepEqual(await host.report({ sessionId: agent.id }, metadata.id), denied)
   })
+})
+
+test('rejects report data if Life proof is revoked during the final state read', async (t) => {
+  for (const method of ['history', 'report']) {
+    await t.test(method, async (subtest) => {
+      let bound = true
+      await withHost({ isBoundLifeMainSession: () => bound }, async ({ host, root, agent }) => {
+        const storage = createSurfStorage({ root })
+        await storage.updateState((state) => ({ ...state, mainSessionId: agent.id }))
+        const { id } = await storage.saveReport({
+          runId: 'state-read-report', createdAt: new Date().toISOString(), markdown: '# Fixture report',
+        })
+        const reportPath = path.join(root, 'reports', id + '.md')
+        const statePath = path.join(root, 'state.json')
+        let reportRead = false
+        const readFile = fs.readFile
+        const mockedRead = subtest.mock.method(fs, 'readFile', async (file, ...args) => {
+          const value = await readFile(file, ...args)
+          if (file === reportPath) reportRead = true
+          if (file === statePath && reportRead) bound = false
+          return value
+        })
+        syncBuiltinESMExports()
+        try {
+          const result = await host[method]({ sessionId: agent.id }, id)
+          assert.equal(bound, false)
+          const code = 'life-session-identity-unverifiable'
+          assert.deepEqual(result, { ok: false, status: 'failed', errorCode: code, diagnostics: [{ code }] })
+        } finally {
+          mockedRead.mock.restore()
+          syncBuiltinESMExports()
+        }
+      })
+    })
+  }
 })
 
 test('rejects report data when the current Session resolves to a different Agent object', async () => {
