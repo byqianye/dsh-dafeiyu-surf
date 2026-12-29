@@ -1,2 +1,5 @@
 # Bit Lantern local data
 .bitlantern/
+
+# Codex and other local session configuration
+.codex/

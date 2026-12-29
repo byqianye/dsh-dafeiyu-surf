@@ -1,0 +1,72 @@
+name: Offline quality
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-quality:
+    name: offline-quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            node --check "$file"
+          done < <(git ls-files '*.js' '*.mjs')
+
+      - name: Run offline tests
+        run: npm test
+
+      - name: Run package self-check
+        run: npm run check
+
+      - name: Check whitespace errors
+        run: git diff --check
+
+      - name: Verify package contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          pack_json="$(mktemp)"
+          trap 'rm -f "$pack_json"' EXIT
+          npm pack --dry-run --offline --json > "$pack_json"
+          node --input-type=module - "$pack_json" <<'NODE'
+          import { readFile } from 'node:fs/promises'
+
+          const [path] = process.argv.slice(2)
+          const result = JSON.parse(await readFile(path, 'utf8'))
+          const files = new Set(result[0]?.files?.map(({ path: file }) => file) ?? [])
+          const required = ['index.js', 'package.json', 'cordis.patch.yml', 'README.md', 'LICENSE', 'NOTICE.md']
+
+          for (const file of required) {
+            if (!files.has(file)) throw new Error('package is missing ' + file)
+          }
+          for (const file of files) {
+            if (/^(?:test|\.github)\//u.test(file)) throw new Error('package contains development-only file ' + file)
+          }
+          console.log('[PASS] package contents are bounded to runtime and documentation files')
+          NODE

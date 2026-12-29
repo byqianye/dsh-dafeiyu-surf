@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 查看开发流程
+    url: https://github.com/byqianye/dsh-dafeiyu-surf/blob/main/docs/development-workflow.md
+    about: 先阅读分支、Issue、PR、验证和发布约定。
