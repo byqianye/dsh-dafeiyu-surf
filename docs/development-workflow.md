@@ -48,7 +48,7 @@ PR 的 offline-quality 检查必须通过。真机、Bilibili、Life、Schedule 
 
 ## 可视化状态
 
-GitHub Project 大肥鱼冲浪插件开发 是当前工作面的入口。建议把开放 Issue 保持在以下状态。
+GitHub Project 大肥鱼冲浪插件开发 是推荐的工作面入口。当前 gh 凭据没有 project scope，因此先用 v0.1.0 真机验收 milestone、标签和 Issue 依赖完成可视跟踪。补齐 project scope 后，再把同一批 Issue 加入 Project。建议把开放 Issue 保持在以下状态。
 
     Backlog → Ready → In progress → In review → Blocked → Done
 
