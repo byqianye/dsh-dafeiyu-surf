@@ -624,6 +624,26 @@ test('skips a leading negative subtitle and continues to a valid candidate', asy
   assert.equal(result.deepReadCount, 2)
 })
 
+test('uses the next ranked topic when subtitles do not support the first match', async () => {
+  const bvid = 'BV1ab411c7XY'
+  const supported = '候鸟迁徙调查记录了两处湿地的连续观测方法。'
+  const stub = createToolStub({
+    videos: keyword => keyword === '近岸海洋生态'
+      ? [video(bvid, '近岸海洋生态与候鸟观察')]
+      : [],
+    subtitles: { [bvid]: caption(bvid, '本片不讨论近岸海洋生态。' + supported, {
+      timed_segments: [{ startSeconds: 20, endSeconds: 25, text: supported }],
+    }) },
+  })
+
+  const result = await runSurfWorkflow({ callTool: stub.callTool, config: { keywords: ['近岸海洋生态', '候鸟'] } })
+
+  assert.deepEqual(result.items.map(item => item.id), [bvid])
+  assert.match(result.items[0].recommendation, /候鸟/)
+  assert.ok(result.items[0].facts.some(value => value.includes('00:20') && value.includes(supported)))
+  assert.equal(result.deepReadCount, 1)
+})
+
 test('omits comments without a contextual match to the selected topic', async () => {
   const bvid = 'BV1ab411c7XY'
   const stub = createToolStub({
@@ -645,27 +665,33 @@ test('omits comments without a contextual match to the selected topic', async ()
   assert.deepEqual(result.items[0].inference, [])
 })
 
-test('keeps processed screening rows within the candidate limit', async () => {
+test('keeps screening within the candidate limit while reserving room for keyword search', async () => {
   let titleReads = 0
+  const bvid = 'BV1ab411c7XY'
   const home = Array.from({ length: 12 }, (_, index) => ({
     bvid: 'BV1ab411c' + String(index).padStart(3, '0'),
     get title() {
       titleReads += 1
-      return index === 1 ? '候鸟观察记录' : '无关条目'
+      return '无关条目'
     },
     description: '',
   }))
-  const stub = createToolStub({ videos: [], home: { ok: true, count: home.length, videos: home } })
+  const stub = createToolStub({
+    videos: [video(bvid, '候鸟观察记录')],
+    home: { ok: true, count: home.length, videos: home },
+    subtitles: { [bvid]: caption(bvid, '候鸟迁徙季节需要连续观察。') },
+  })
 
   const result = await runSurfWorkflow({
     callTool: stub.callTool,
     config: { keywords: ['候鸟'], limits: { candidates: 2, deepReads: 1, kept: 1 } },
   })
 
-  assert.equal(titleReads, 2)
+  assert.deepEqual(result.items.map(item => item.id), [bvid])
+  assert.equal(titleReads, 1)
   assert.equal(result.processedCount, 2)
   assert.equal(result.candidateCount, 1)
-  assert.equal(stub.calls.some(call => call.name === 'bili_search'), false)
+  assert.deepEqual(stub.calls.filter(call => call.name === 'bili_search').map(call => call.args.num), [1])
 })
 
 test('supplements with relevant hot videos and rejects partial or mismatched public comments', async () => {
