@@ -4,12 +4,44 @@ import { registerSurfControls } from './lib/surf-controls.mjs'
 
 export const name = 'dsh-dafeiyu-surf'
 
-function createUserMessage(input) {
+let hostCreateUserMessage = null
+let hostCreateUserMessagePromise
+
+function fallbackUserMessage(input) {
   return {
     id: randomUUID(),
     role: 'user',
     ...input,
   }
+}
+
+function resolveHostCreateUserMessage() {
+  if (!hostCreateUserMessagePromise) {
+    hostCreateUserMessagePromise = import('@deepseek-ai/dsh-llm')
+      .then((module) => {
+        const factory = typeof module?.createUserMessage === 'function'
+          ? module.createUserMessage
+          : typeof module?.default?.createUserMessage === 'function'
+            ? module.default.createUserMessage
+            : null
+        hostCreateUserMessage = factory
+        return factory
+      })
+      .catch(() => null)
+  }
+  return hostCreateUserMessagePromise
+}
+
+function createUserMessage(input) {
+  if (typeof hostCreateUserMessage === 'function') {
+    try {
+      return hostCreateUserMessage(input)
+    } catch {
+      hostCreateUserMessage = null
+    }
+  }
+  void resolveHostCreateUserMessage()
+  return fallbackUserMessage(input)
 }
 
 export function apply(ctx) {
