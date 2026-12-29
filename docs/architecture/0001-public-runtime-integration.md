@@ -18,6 +18,8 @@ Resolve only the Agent represented by the current DSH Go panel or command scope.
 
 Create daily schedules through the existing DSH Schedule service with a session target for the same main Session. The plugin does not create an Agent or timer. Schedule changes must show the complete prompt, recurrence, time zone, and target before the user confirms them.
 
+The native panel ties confirmation to the displayed preview and then requests separate host authorization. While the panel is active, ambiguous schedule receipts lock out further changes. A host adapter that enables Schedule writes must reconcile ambiguous results across reloads before accepting another write.
+
 When the current Agent, Life marker tools, Bilibili read tools, or Schedule service are missing, record a bounded diagnostic and stop the requested operation. Optional web search is available only when the same Agent exposes a suitable public host tool.
 
 ## Consequences

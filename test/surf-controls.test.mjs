@@ -56,6 +56,12 @@ const scope = Object.freeze({
   path: 'C:/private/path',
 })
 
+async function readPlanConfirmation(panel, target = scope) {
+  let snapshot
+  await panel.data(target, (value) => { snapshot = value })
+  return { value: snapshot.scheduleConfirmation[0].action.args }
+}
+
 test('registers one native panel, settings entry, and one composer slash command', () => {
   const harness = createHarness()
   registerSurfControls(harness.dshGo, harness.actions)
@@ -306,7 +312,8 @@ test('plan preview requests independent DSH authorization after confirmation', a
     return new Promise((resolve) => { resolveSchedule = resolve })
   }
   const confirmed = await panel.actions['confirm-plan'](scope, {
-    surface: 'panels', id: 'surf-main', action: 'confirm-plan', value: { confirmed: true }, locale: 'zh-CN',
+    surface: 'panels', id: 'surf-main', action: 'confirm-plan',
+    ...(await readPlanConfirmation(panel)), locale: 'zh-CN',
   })
   assert.equal(confirmed.toast, '正在等待 DSH 独立授权，请查看主会话。')
   await new Promise((resolve) => setImmediate(resolve))
@@ -356,6 +363,9 @@ for (const [scenario, schedule, initialToast = '正在等待 DSH 独立授权，
   ['an explicit result-unknown receipt', async () => ({ ok: false, errorCode: 'result-unknown' })],
   ['a rejected schedule promise', async () => { throw new Error('no receipt') }],
   ['a synchronous schedule exception', () => { throw new Error('no receipt') }, '操作结果未知，请先检查 DSH 自动化任务。'],
+  ['a failure receipt without a code', async () => ({ ok: false })],
+  ['an ambiguous timeout receipt', async () => ({ ok: false, errorCode: 'timeout' })],
+  ['a denial receipt still marked pending', async () => ({ ok: false, pending: true, errorCode: 'schedule-denied' })],
 ]) {
   test(`${scenario} freezes the preview and blocks schedule retry`, async () => {
     const harness = createHarness()
@@ -371,8 +381,8 @@ for (const [scenario, schedule, initialToast = '正在等待 DSH 独立授权，
         'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
       } },
     }
-    const confirmation = { value: { confirmed: true } }
     await panel.actions['prepare-plan'](scope, preview)
+    const confirmation = await readPlanConfirmation(panel)
 
     assert.equal(panel.actions['confirm-plan'](scope, confirmation).toast, initialToast)
     await new Promise((resolve) => setImmediate(resolve))
@@ -389,6 +399,32 @@ for (const [scenario, schedule, initialToast = '正在等待 DSH 独立授权，
   })
 }
 
+test('schedule confirmation is bound to one displayed preview', async () => {
+  const harness = createHarness()
+  registerSurfControls(harness.dshGo, harness.actions)
+  const panel = harness.panels.get('surf-main')
+  const preview = (time) => ({ value: { values: {
+    'data.scheduleEnabled': true, 'data.scheduleTime': time, 'data.timezone': 'Asia/Shanghai',
+  } } })
+
+  await panel.actions['prepare-plan'](scope, preview('09:00'))
+  const obsolete = await readPlanConfirmation(panel)
+  await panel.actions['prepare-plan'](scope, preview('10:00'))
+  assert.match(panel.actions['confirm-plan'](scope, obsolete).toast, /预览已更新/u)
+  assert.equal(harness.calls.some((call) => call.name === 'schedule'), false)
+
+  harness.actions.schedule = async (...args) => {
+    harness.calls.push({ name: 'schedule', args })
+    return { ok: false, errorCode: 'schedule-denied' }
+  }
+  const current = await readPlanConfirmation(panel)
+  assert.match(panel.actions['confirm-plan'](scope, current).toast, /等待/u)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(harness.calls.filter((call) => call.name === 'schedule').length, 1)
+  assert.equal(harness.calls.find((call) => call.name === 'schedule').args[1].time, '10:00')
+  assert.match((await panel.actions['prepare-plan'](scope, preview('09:00'))).toast, /预览已生成/u)
+})
+
 test('expired plan preview cannot create a schedule', async () => {
   const harness = createHarness()
   let now = 1000
@@ -401,9 +437,10 @@ test('expired plan preview cannot create a schedule', async () => {
     } },
     locale: 'zh-CN',
   })
+  const confirmation = await readPlanConfirmation(panel)
   now += 120_001
 
-  const expired = await panel.actions['confirm-plan'](scope, { value: { confirmed: true }, locale: 'zh-CN' })
+  const expired = await panel.actions['confirm-plan'](scope, confirmation)
   assert.equal(expired.toast, '计划预览已失效，请重新生成。')
   assert.equal(harness.calls.some((call) => call.name === 'schedule'), false)
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
@@ -476,6 +513,36 @@ test('package main activates through the official SDK createTestHost', {
       locale: 'zh-CN',
     })
     assert.ok(status.effects.some((effect) => effect.type === 'toast' && effect.text.includes('宿主能力缺失')))
+  } finally {
+    host.dispose()
+  }
+})
+
+test('the official SDK accepts scoped schedule preview actions', { skip: !pluginKitDir }, async () => {
+  const { createTestHost } = await import(pathToFileURL(join(pluginKitDir, 'lib/testing.js')).href)
+  const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)))
+  const host = createTestHost({ dir: packageDirectory })
+  const { actions, calls } = createHarness()
+  const target = { sessionId: 'life/main' }
+  registerSurfControls(host.dshGo, actions)
+  const panelEvent = { surface: 'panel', scope: target, userGesture: true }
+  try {
+    await host.invoke('surf-main', {
+      ...panelEvent, action: 'prepare-plan', value: { values: {
+        'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
+      } },
+    })
+    const feed = host.subscribe('surf-main', target)
+    await feed.settled
+    assert.deepEqual(feed.errors, [])
+    const [{ action }] = feed.data.scheduleConfirmation
+    assert.match(feed.data.pendingScheduleText, /每日 09:00/u)
+    const result = await host.invoke('surf-main', { ...panelEvent, action: action.id, value: action.args })
+    assert.deepEqual(result.issues, [])
+    assert.ok(result.effects.some((effect) => effect.type === 'toast' && effect.text.includes('独立授权')))
+    assert.deepEqual(calls.find((call) => call.name === 'schedule').args, [target, {
+      enabled: true, time: '09:00', timezone: 'Asia/Shanghai',
+    }])
   } finally {
     host.dispose()
   }
