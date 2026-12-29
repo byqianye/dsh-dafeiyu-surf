@@ -783,6 +783,31 @@ test('keeps explicit Life retry and cooldown diagnostics without forwarding tran
   }
 })
 
+test('honors Life video detail failure receipts without replaying held reads', async (t) => {
+  const cases = [
+    ['paused adapter', { ok: false, error: 'session-integration-paused' }, 'paused'],
+    ['held adapter', { ok: false, error: '相同的只读动作仍在执行或尚不能安全恢复，未重复调用平台' }, 'result-unknown'],
+    ['deferred adapter', { ok: false, error: 'B站后台读取已暂停（minute-budget），下次最早尝试：09:30' }, 'rate-limited'],
+    ['account unavailable', { ok: false, failureCode: 'metadata-account-unavailable', platformCode: -403,
+      diagnosticOrigin: 'python-bili-video-info', failureLayer: 'platform' }, 'capability-missing'],
+    ['explicit logout', { ok: false, failureCode: 'metadata-account-unavailable', platformCode: -101 }, 'bilibili-not-logged-in'],
+    ['ordinary metadata failure', { ok: false, failureCode: 'metadata-api-error', platformCode: -404 }, 'read-failed'],
+    ['status takes precedence', { ok: false, status: 'reservation-held', failureCode: 'metadata-timeout' }, 'result-unknown'],
+  ]
+  for (const [label, receipt, expected] of cases) {
+    await t.test(label, async () => {
+      const bvid = 'BV1ab411c7XY'
+      const stub = createToolStub({ videos: [video(bvid, '候鸟迁徙')], details: { [bvid]: receipt } })
+      const result = await runSurfWorkflow({ callTool: stub.callTool, config: { keywords: ['候鸟'], retryDelayMs: 0 } })
+
+      assert.equal(result.errorCode, expected)
+      assert.deepEqual(result.diagnostics, [{ code: expected, tool: 'bili_video_info', attempts: 1 }])
+      assert.deepEqual(stub.calls.filter(call => call.args.bvid).map(call => call.name), ['bili_video_info'])
+      assert.doesNotMatch(JSON.stringify(result), /09:30|未重复调用平台|-403/)
+    })
+  }
+})
+
 test('projects one Life comment excerpt and discards a rate-limited partial list', async () => {
   const bvid = 'BV1ab411c7XY'
   const content = '我想了解候鸟监测结果是否有公开下载渠道。'
