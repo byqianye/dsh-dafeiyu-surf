@@ -325,6 +325,7 @@ test('plan preview requests independent DSH authorization after confirmation', a
     } },
   })
   assert.equal(replacement.toast, '正在等待 DSH 独立授权，请查看主会话。')
+  assert.equal(panel.actions['clear-plan'](scope).toast, '正在等待 DSH 独立授权，请查看主会话。')
   assert.equal(harness.calls.filter((call) => call.name === 'schedule').length, 1)
   resolveSchedule({ ok: true })
 })
@@ -350,31 +351,43 @@ test('canceling a plan preview removes it without schedule or config mutations',
   assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
 })
 
-test('unknown schedule result freezes the preview instead of retrying', async () => {
-  const harness = createHarness()
-  let scheduleCalls = 0
-  harness.actions.schedule = async () => {
-    scheduleCalls += 1
-    return new Promise((_resolve, reject) => setImmediate(() => reject(new Error('no receipt'))))
-  }
-  registerSurfControls(harness.dshGo, harness.actions)
-  const panel = harness.panels.get('surf-main')
-  await panel.actions['prepare-plan'](scope, {
-    surface: 'panels', id: 'surf-main', action: 'prepare-plan',
-    value: { values: {
-      'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
-    } },
-    locale: 'zh-CN',
-  })
+for (const [scenario, schedule] of [
+  ['an explicit schedule-result-unknown receipt', async () => ({ ok: false, errorCode: 'schedule-result-unknown' })],
+  ['an explicit result-unknown receipt', async () => ({ ok: false, errorCode: 'result-unknown' })],
+  ['a rejected schedule promise', async () => { throw new Error('no receipt') }],
+  ['a synchronous schedule exception', () => { throw new Error('no receipt') }],
+]) {
+  test(`${scenario} freezes the preview and blocks schedule retry`, async () => {
+    const harness = createHarness()
+    let scheduleCalls = 0
+    harness.actions.schedule = () => {
+      scheduleCalls += 1
+      return schedule()
+    }
+    registerSurfControls(harness.dshGo, harness.actions)
+    const panel = harness.panels.get('surf-main')
+    const preview = {
+      value: { values: {
+        'data.scheduleEnabled': true, 'data.scheduleTime': '09:00', 'data.timezone': 'Asia/Shanghai',
+      } },
+    }
+    const confirmation = { value: { confirmed: true } }
+    await panel.actions['prepare-plan'](scope, preview)
 
-  const first = await panel.actions['confirm-plan'](scope, { value: { confirmed: true } })
-  assert.equal(first.toast, '正在等待 DSH 独立授权，请查看主会话。')
-  await new Promise((resolve) => setImmediate(resolve))
-  const second = await panel.actions['confirm-plan'](scope, { value: { confirmed: true } })
-  assert.equal(second.toast, '先检查 DSH 自动化任务，不能重试结果未知的写入。')
-  assert.equal(scheduleCalls, 1)
-  assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
-})
+    assert.equal(panel.actions['confirm-plan'](scope, confirmation).toast, '正在等待 DSH 独立授权，请查看主会话。')
+    await new Promise((resolve) => setImmediate(resolve))
+    const blocked = '先检查 DSH 自动化任务，不能重试结果未知的写入。'
+    assert.equal(panel.actions['clear-plan'](scope).toast, blocked)
+    assert.equal((await panel.actions['prepare-plan'](scope, preview)).toast, blocked)
+    assert.equal(panel.actions['confirm-plan'](scope, confirmation).toast, blocked)
+    const snapshots = []
+    await panel.data(scope, (value) => snapshots.push(value))
+    assert.equal(snapshots[0].scheduleReadOnly, true)
+    assert.match(snapshots[0].pendingScheduleText, /结果未知，请先检查 DSH 自动化任务/u)
+    assert.equal(scheduleCalls, 1)
+    assert.equal(harness.calls.some((call) => call.name === 'updateConfig'), false)
+  })
+}
 
 test('expired plan preview cannot create a schedule', async () => {
   const harness = createHarness()
