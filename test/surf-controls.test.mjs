@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 
 import { registerSurfControls } from '../lib/surf-controls.mjs'
@@ -174,12 +176,16 @@ test('diagnostics display only allowlisted codes and require confirmation before
   const harness = createHarness()
   harness.actions.diagnose = async () => ({ ok: false, checks: [
     { code: 'main-session-invalid', ok: false },
+    { code: 'life-session-identity-unverifiable', ok: false },
     { code: 'life-not-installed', ok: false },
     { code: 'interface-missing', ok: false },
+    { code: 'not-logged-in', ok: false },
     { code: 'storage-error', ok: false },
+    { code: 'storage-failure', ok: false },
     { code: 'schedule-unavailable', ok: false },
     { code: 'schedule-denied', ok: false },
     { code: 'schedule-result-unknown', ok: false },
+    { code: 'result-unknown', ok: false },
     { code: 'read-failed', ok: false },
     { code: 'paused', ok: false },
     { code: 'timeout', ok: false },
@@ -196,8 +202,10 @@ test('diagnostics display only allowlisted codes and require confirmation before
   await panel.data(scope, (value) => snapshots.push(value))
   assert.match(snapshots[0].diagnosticsText, /Life 主 Session 无效/u)
   for (const message of [
+    '无法证明当前 Session 是唯一绑定的 Life 主 Session。',
     '未检测到 dafeiyu-life。',
     'Life 只读工具接口缺失。',
+    'Life 未登录 B 站。',
     '插件存储不可用。',
     'DSH Schedule 接口不可用。',
     'DSH 未批准修改日报计划。',
@@ -309,6 +317,15 @@ test('plan preview requests independent DSH authorization after confirmation', a
   const duplicate = await panel.actions['confirm-plan'](scope, { value: { confirmed: true } })
   assert.equal(duplicate.toast, '正在等待 DSH 独立授权，请查看主会话。')
   assert.equal(harness.calls.filter((call) => call.name === 'schedule').length, 1)
+  const replacement = await panel.actions['prepare-plan'](scope, {
+    value: { values: {
+      'data.scheduleEnabled': false,
+      'data.scheduleTime': '09:45',
+      'data.timezone': 'Asia/Shanghai',
+    } },
+  })
+  assert.equal(replacement.toast, '正在等待 DSH 独立授权，请查看主会话。')
+  assert.equal(harness.calls.filter((call) => call.name === 'schedule').length, 1)
   resolveSchedule({ ok: true })
 })
 
@@ -404,4 +421,49 @@ test('rejects another backend and never presents it as the Life main session', a
 
   assert.equal(result.toast, '请在 Life 主会话的详情 → 插件中打开冲浪设置。')
   assert.equal(harness.calls.length, 0)
+})
+
+test('accepts SDK session identifiers containing slash separators', async () => {
+  const harness = createHarness()
+  registerSurfControls(harness.dshGo, harness.actions)
+  const result = await harness.handlers.get('surf-command')({
+    sessionId: 'life/main\\android',
+    backend: 'dsh',
+  }, {
+    surface: 'composer.commands', id: 'surf-command', value: { args: 'run' }, locale: 'zh-CN',
+  })
+
+  assert.equal(result.toast, '已提交开始请求。')
+  assert.deepEqual(harness.calls.find((call) => call.name === 'start').args, [{ sessionId: 'life/main\\android' }])
+})
+
+const pluginKitDir = process.env.DSH_GO_PLUGIN_KIT
+test('package main activates through the official SDK createTestHost', {
+  skip: !pluginKitDir,
+}, async () => {
+  const { createTestHost } = await import(pathToFileURL(join(pluginKitDir, 'lib/testing.js')).href)
+  const packageDirectory = dirname(dirname(fileURLToPath(import.meta.url)))
+  const packageJson = JSON.parse(readFileSync(join(packageDirectory, 'package.json'), 'utf8'))
+  const host = createTestHost({ dir: packageDirectory, pkg: packageJson })
+  try {
+    const entry = await import(pathToFileURL(join(packageDirectory, packageJson.main)).href)
+    entry.apply(host.ctx)
+    const contributions = host.contributions()
+    assert.equal(contributions.issues.length, 0)
+    assert.equal(contributions.contributes.panels[0].ready, true)
+    assert.equal(contributions.contributes['composer.commands'][0].ready, true)
+    assert.ok(host.registrations().panels.includes('surf-main'))
+    assert.ok(host.registrations().handlers.includes('surf-command'))
+    const panel = await host.view('surf-main', { sessionId: 'life/main\\android' }, { app: '2.3.3', locale: 'zh-CN' })
+    assert.deepEqual(panel.view.items.map((item) => item.label), ['概览', '兴趣', '计划', '历史', '权限', '诊断'])
+    const status = await host.invoke('surf-command', {
+      surface: 'composer.commands',
+      scope: { sessionId: 'life/main\\android' },
+      value: { args: 'status' },
+      locale: 'zh-CN',
+    })
+    assert.ok(status.effects.some((effect) => effect.type === 'toast' && effect.text.includes('宿主能力缺失')))
+  } finally {
+    host.dispose()
+  }
 })
