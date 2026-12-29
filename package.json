@@ -35,12 +35,44 @@
   },
   "dshGo": {
     "v": 1,
+    "minApp": "2.3.3",
     "title": {
       "zh": "大肥鱼冲浪插件",
       "en": "Dafeiyu Surf"
     },
     "icon": "search",
-    "contributes": {}
+    "contributes": {
+      "settings.items": [
+        {
+          "id": "surf-settings",
+          "group": "plugins",
+          "kind": "panel",
+          "label": "冲浪设置",
+          "icon": "search",
+          "panel": "surf-main"
+        }
+      ],
+      "panels": [
+        {
+          "id": "surf-main",
+          "title": "冲浪设置",
+          "icon": "search",
+          "placement": ["session.tab", "features"],
+          "presentation": "page"
+        }
+      ],
+      "composer.commands": [
+        {
+          "id": "surf-command",
+          "name": "surf",
+          "label": "冲浪",
+          "description": "管理只读冲浪轮次和日报",
+          "hint": "run|pause|status|report|diagnose",
+          "icon": "search",
+          "backends": ["dsh"]
+        }
+      ]
+    }
   },
   "license": "MIT"
 }
